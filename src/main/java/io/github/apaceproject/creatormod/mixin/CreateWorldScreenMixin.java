@@ -6,11 +6,8 @@ import io.github.apaceproject.creatormod.util.BuildplatePresets;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.world.CreateWorldScreen;
 import net.minecraft.client.gui.screen.world.WorldCreator;
-import net.minecraft.registry.Registry;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.text.Text;
-import net.minecraft.world.gen.WorldPreset;
+import net.minecraft.world.dimension.DimensionOptions;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -23,11 +20,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * {@code apace_creator:buildplate} preset and resets the pending buildplate
  * creation for the new world.
  *
- * <p>Only a genuinely fresh screen is touched: re-creating an existing world
- * ({@code recreated == true}) keeps its own world type, and window resizes
- * re-run {@code init()} without re-applying anything. When the preset is not
- * registered (e.g. the datapack JSON failed to load) the vanilla default is
- * kept.
+ * <p>The Buildplate type is registered into the cycle lists by
+ * {@link WorldCreatorMixin}. Only a genuinely fresh screen is touched:
+ * re-creating an existing world keeps its own world type unless that world
+ * actually uses the Buildplate generator (vanilla labels such worlds
+ * "Superflat" because it only recognizes keyed presets), and window resizes
+ * re-run {@code init()} without re-applying anything. When the type is not
+ * available the vanilla default is kept.
  */
 @Mixin(CreateWorldScreen.class)
 public abstract class CreateWorldScreenMixin extends Screen {
@@ -43,31 +42,63 @@ public abstract class CreateWorldScreenMixin extends Screen {
 
 	@Inject(method = "init", at = @At("TAIL"))
 	private void apace$applyDefaultPreset(CallbackInfo ci) {
-		if (this.recreated || this.apace$defaultPresetApplied) {
+		if (this.apace$defaultPresetApplied) {
 			return;
 		}
 		this.apace$defaultPresetApplied = true;
-
-		// A fresh creation screen starts a new pending creation.
-		BuildplatePendingCreation.reset();
 
 		WorldCreator worldCreator = this.getWorldCreator();
 		if (worldCreator == null) {
 			return;
 		}
-		try {
-			Registry<WorldPreset> presets = worldCreator.getGeneratorOptionsHolder()
-					.getCombinedRegistryManager()
-					.get(RegistryKeys.WORLD_PRESET);
-			RegistryEntry<WorldPreset> preset = presets.getEntry(BuildplatePresets.PRESET_KEY).orElse(null);
-			if (preset != null && !BuildplatePresets.isSelectedPreset(worldCreator.getWorldType().preset())) {
-				// Owner requirement: Buildplate is the default world type on screen open.
-				worldCreator.setWorldType(new WorldCreator.WorldType(preset));
-			}
-		} catch (Exception e) {
-			// Without the preset the screen simply stays on the vanilla default.
-			ApaceCreatorModClient.LOGGER.warn("Could not select the apace_creator:buildplate world preset", e);
+		if (!this.recreated) {
+			// A fresh creation screen starts a new pending creation.
+			BuildplatePendingCreation.reset();
 		}
+
+		WorldCreator.WorldType buildplateType = this.apace$findBuildplateType(worldCreator);
+		// One-line registration status: whether the Buildplate type made it into
+		// the world-type cycle (kept at info level, it is the mod's health probe).
+		if (buildplateType == null) {
+			ApaceCreatorModClient.LOGGER.warn(
+					"apace_creator:buildplate world type NOT available; the world-type cycle stays vanilla");
+			return;
+		}
+		ApaceCreatorModClient.LOGGER.info(
+				"apace_creator:buildplate world type registered on the world creation screen");
+
+		if (!this.recreated) {
+			if (!BuildplatePresets.isBuildplatePreset(worldCreator.getWorldType().preset())) {
+				// Owner requirement: Buildplate is the default world type on screen open.
+				worldCreator.setWorldType(buildplateType);
+			}
+		} else if (this.apace$isBuildplateGeneratorSelected(worldCreator)
+				&& !BuildplatePresets.isBuildplatePreset(worldCreator.getWorldType().preset())) {
+			// Recreating a Buildplate world: vanilla re-resolves the type by
+			// registry key and mislabels it "Superflat"; restore ours so the UI
+			// matches the actual generator. The generator itself is untouched.
+			worldCreator.setWorldType(buildplateType);
+		}
+	}
+
+	@Unique
+	private WorldCreator.WorldType apace$findBuildplateType(WorldCreator worldCreator) {
+		for (WorldCreator.WorldType type : worldCreator.getNormalWorldTypes()) {
+			if (BuildplatePresets.isBuildplatePreset(type.preset())) {
+				return type;
+			}
+		}
+		return null;
+	}
+
+	/** Whether the holder's actual selected overworld generator is the Buildplate one. */
+	@Unique
+	private boolean apace$isBuildplateGeneratorSelected(WorldCreator worldCreator) {
+		return worldCreator.getGeneratorOptionsHolder()
+				.dimensionOptionsRegistry()
+				.getEntry(DimensionOptions.OVERWORLD)
+				.map(entry -> BuildplatePresets.isBuildplateGenerator(entry.value().chunkGenerator()))
+				.orElse(false);
 	}
 
 	@Unique

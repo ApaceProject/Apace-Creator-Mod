@@ -13,7 +13,7 @@ import org.jetbrains.annotations.Nullable;
  * <ul>
  *   <li>Cleared when a fresh {@code CreateWorldScreen} opens
  *       (see {@code CreateWorldScreenMixin}).</li>
- *   <li>Kept up to date by the game-tab mixin whenever the Buildplate world
+ *   <li>Kept up to date by the world-tab mixin whenever the Buildplate world
  *       type is selected (size cycling button and picked library ZIP).</li>
  *   <li>Consumed exactly once by the integrated server start hook
  *       ({@code BuildplateWorldStart}).</li>

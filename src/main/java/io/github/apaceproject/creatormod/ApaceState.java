@@ -9,15 +9,20 @@ import net.minecraft.world.PersistentState;
  * Per-world buildplate configuration, persisted in the world folder as
  * {@code data/apace_creator.dat}.
  *
- * <p>Written by the "Prepare / configure this world" step and read by the hub
- * and export screens. Only meaningful once {@link #configured} is {@code true}.
+ * <p>Written by the world-start hook when a Buildplate world is set up (see
+ * {@code BuildplateWorldStart}) and read by the hub and export screens. Only
+ * meaningful once {@link #configured} is {@code true}.
  */
 public class ApaceState extends PersistentState {
 	/** Id of this state inside the world's persistent state manager. */
 	public static final String STATE_ID = "apace_creator";
 
 	public static final int DEFAULT_SIZE = 32;
-	/** Y level of the grass surface laid by the prepare step. */
+	/**
+	 * Fallback ground offset for states without stored data; Buildplate worlds
+	 * write the real offset ({@code BuildplatePresets.PLATE_OFFSET} for freshly
+	 * created worlds, the imported metadata for imported buildplates).
+	 */
 	public static final int DEFAULT_OFFSET = 63;
 	public static final int MIN_OFFSET = 0;
 	public static final int MAX_OFFSET = 200;

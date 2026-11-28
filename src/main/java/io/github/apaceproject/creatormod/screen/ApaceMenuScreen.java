@@ -15,20 +15,23 @@ import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * The Apace hub screen, opened from the pause menu ("Apace Buildplate" button).
- * Shows the current plate status and links to the prepare and export screens.
+ * The Apace hub screen, opened from the pause menu ("Apace Buildplate" button)
+ * or from the title screen. Shows the current plate status and links to the
+ * buildplate library and the export screen.
+ *
+ * <p>Buildplate worlds are created through the world creation screen (Buildplate
+ * world type); the hub only manages the current world's export.
  */
 public class ApaceMenuScreen extends Screen {
 	private static final Text HELPER_TEXT = Text.literal(
-			"Create buildplate worlds from the world creation screen (Buildplate world type),");
+			"Create a buildplate world from the world creation screen (Buildplate world type).");
 	private static final Text HELPER_TEXT_2 = Text.literal(
-			"or prepare and export this world for your Apace server.");
-	private static final Text NOT_CONFIGURED_TEXT = Text.literal("Not configured yet");
-	private static final Text PREPARE_LABEL = Text.literal("Prepare / configure this world…");
-	private static final Text PREPARE_DISABLED_TOOLTIP = Text.literal("Open a singleplayer world first");
+			"Build it, then export it for your Apace server.");
+	private static final Text NOT_CONFIGURED_TEXT = Text.literal("Not a configured buildplate world");
 	private static final Text EXPORT_LABEL = Text.literal("Export buildplate (.zip)");
-	private static final Text EXPORT_DISABLED_TOOLTIP = Text.literal("Prepare the world first");
-	private static final Text WORLDS_LABEL = Text.literal("New buildplate world…");
+	private static final Text EXPORT_DISABLED_TOOLTIP = Text.literal("Create a Buildplate world first");
+	private static final Text LIBRARY_LABEL = Text.literal("Open Buildplate library");
+	private static final Text WORLDS_LABEL = Text.literal("New singleplayer world…");
 	private static final Text[] FOOTNOTES = {
 			Text.literal("Build only inside the plate bounds."),
 			Text.literal("Blocks outside are not part of the buildplate.")
@@ -69,19 +72,19 @@ public class ApaceMenuScreen extends Screen {
 		MinecraftClient client = this.client;
 		IntegratedServer server = client == null ? null : client.getServer();
 
-		this.addDrawableChild(new DisabledTooltipButton(
-				centerX - BUTTON_WIDTH / 2, buttonsY, BUTTON_WIDTH, BUTTON_HEIGHT,
-				PREPARE_LABEL,
-				btn -> client.setScreen(new PlatePrepareScreen(this, server)),
-				server == null ? PREPARE_DISABLED_TOOLTIP : null))
-				.active = server != null;
-
 		this.exportButton = this.addDrawableChild(new DisabledTooltipButton(
-				centerX - BUTTON_WIDTH / 2, buttonsY + (BUTTON_HEIGHT + BUTTON_SPACING), BUTTON_WIDTH, BUTTON_HEIGHT,
+				centerX - BUTTON_WIDTH / 2, buttonsY, BUTTON_WIDTH, BUTTON_HEIGHT,
 				EXPORT_LABEL,
 				btn -> client.setScreen(new PlateExportScreen(this, server, this.plateState)),
 				EXPORT_DISABLED_TOOLTIP));
 		this.refreshExportButton();
+
+		this.addDrawableChild(ButtonWidget.builder(LIBRARY_LABEL,
+				btn -> client.setScreen(new ApaceLibraryScreen(this, false, entry -> {
+				})))
+				.dimensions(centerX - BUTTON_WIDTH / 2,
+						buttonsY + (BUTTON_HEIGHT + BUTTON_SPACING), BUTTON_WIDTH, BUTTON_HEIGHT)
+				.build());
 
 		if (!this.inGame) {
 			this.addDrawableChild(ButtonWidget.builder(WORLDS_LABEL,

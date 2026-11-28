@@ -3,20 +3,24 @@ package io.github.apaceproject.creatormod.util;
 import io.github.apaceproject.creatormod.ApaceCreatorModClient;
 import io.github.apaceproject.creatormod.ApaceState;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
-import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.DynamicRegistryManager;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraft.world.border.WorldBorder;
 import net.minecraft.world.biome.Biome;
 import net.minecraft.world.biome.BiomeKeys;
+import net.minecraft.world.dimension.DimensionOptions;
+import net.minecraft.world.dimension.DimensionType;
+import net.minecraft.world.dimension.DimensionTypes;
 import net.minecraft.world.gen.WorldPreset;
 import net.minecraft.world.gen.chunk.ChunkGenerator;
 import net.minecraft.world.gen.chunk.FlatChunkGenerator;
@@ -25,21 +29,22 @@ import net.minecraft.world.gen.chunk.FlatChunkGeneratorLayer;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Constants and server-side helpers for the datapack-defined
- * {@code apace_creator:buildplate} world preset.
+ * Constants and helpers for the {@code apace_creator:buildplate} world preset.
  *
- * <p>The preset (see {@code data/apace_creator/worldgen/world_preset/buildplate.json}
- * in the mod jar) is a superflat generator that is void everywhere except a
- * single safety bedrock layer at the bottom of the world. The plate ground
- * itself is laid out by the mod on world start (see {@link BuildplateWorldStart}):
- * bedrock at Y=0, stone Y=1..4, dirt Y=5..9, grass block at Y=10 — so the plate
- * surface sits at {@link #PLATE_OFFSET} = 10, which is the default metadata
- * offset for worlds created with this preset.
+ * <p>The preset is a superflat generator that is void everywhere except a
+ * single safety bedrock layer at the bottom of the world. It is registered
+ * <em>programmatically</em> (see {@link #buildPreset}) instead of through a
+ * {@code worldgen/world_preset} datapack JSON: the mod deliberately does not
+ * depend on Fabric API, and Fabric Loader itself does not expose mod
+ * {@code data/} folders as datapacks — that is Fabric API's resource-loader
+ * module. A JSON preset would therefore never be read by the game.
+ *
+ * <p>The plate ground itself is laid out by the mod on world start (see
+ * {@link BuildplateWorldStart}): bedrock at Y=0, stone Y=1..4, dirt Y=5..9,
+ * grass block at Y=10 — so the plate surface sits at {@link #PLATE_OFFSET} = 10,
+ * which is the default metadata offset for worlds created with this preset.
  */
 public final class BuildplatePresets {
-	public static final Identifier PRESET_ID = new Identifier(ApaceCreatorModClient.MOD_ID, "buildplate");
-	public static final RegistryKey<WorldPreset> PRESET_KEY = RegistryKey.of(RegistryKeys.WORLD_PRESET, PRESET_ID);
-
 	/** Y level of the grass surface the preset's world-start hook lays out. */
 	public static final int PLATE_OFFSET = 10;
 
@@ -61,7 +66,30 @@ public final class BuildplatePresets {
 	 * air layer), so a plain void world keeps the v0.1 behavior.
 	 */
 	public static boolean isBuildplateWorld(ServerWorld world) {
-		ChunkGenerator generator = world.getChunkManager().getChunkGenerator();
+		return isBuildplateGenerator(world.getChunkManager().getChunkGenerator());
+	}
+
+	/**
+	 * Whether the given world-preset registry entry is a Buildplate preset —
+	 * either the programmatic one registered by this mod or (in a setup that
+	 * also loads datapacks, e.g. with Fabric API present) a JSON preset with the
+	 * same signature. Signature-based on purpose: the programmatic entry is a
+	 * direct {@link RegistryEntry} without a registry key.
+	 */
+	public static boolean isBuildplatePreset(@Nullable RegistryEntry<WorldPreset> preset) {
+		return preset != null && isBuildplatePreset(preset.value());
+	}
+
+	/** Same signature check on the preset value itself. */
+	public static boolean isBuildplatePreset(@Nullable WorldPreset preset) {
+		if (preset == null) {
+			return false;
+		}
+		return preset.getOverworld().map(options -> isBuildplateGenerator(options.chunkGenerator())).orElse(false);
+	}
+
+	/** Same signature check on a bare overworld generator (also used by the UI side). */
+	public static boolean isBuildplateGenerator(ChunkGenerator generator) {
 		if (!(generator instanceof FlatChunkGenerator flatGenerator)) {
 			return false;
 		}
@@ -73,10 +101,22 @@ public final class BuildplatePresets {
 		return config.getBiome().getKey().map(key -> key.equals(BiomeKeys.THE_VOID)).orElse(false);
 	}
 
-	/** Whether the given world-preset registry entry is our buildplate preset. */
-	public static boolean isSelectedPreset(@Nullable RegistryEntry<WorldPreset> preset) {
-		return preset != null
-				&& preset.getKey().map(key -> key.getValue().equals(PRESET_ID)).orElse(false);
+	/**
+	 * Builds the Buildplate world preset in code — the exact equivalent of the
+	 * former datapack JSON (one bedrock layer, void biome, vanilla overworld
+	 * dimension type, no structure sets). Must be called with the creation
+	 * screen's registry manager so the biome/dimension-type entries resolve
+	 * against the same registries the world will be created with.
+	 */
+	public static WorldPreset buildPreset(DynamicRegistryManager.Immutable registries) {
+		RegistryEntry<DimensionType> overworldType =
+				registries.get(RegistryKeys.DIMENSION_TYPE).entryOf(DimensionTypes.OVERWORLD);
+		RegistryEntry<Biome> voidBiome = registries.get(RegistryKeys.BIOME).entryOf(BiomeKeys.THE_VOID);
+		FlatChunkGeneratorConfig config = new FlatChunkGeneratorConfig(Optional.empty(), voidBiome, List.of());
+		config.getLayers().add(new FlatChunkGeneratorLayer(1, Blocks.BEDROCK));
+		config.updateLayerBlocks();
+		return new WorldPreset(Map.of(DimensionOptions.OVERWORLD,
+				new DimensionOptions(overworldType, new FlatChunkGenerator(config))));
 	}
 
 	/**
@@ -148,7 +188,7 @@ public final class BuildplatePresets {
 		WorldBorder border = world.getWorldBorder();
 		border.setCenter(0.0D, 0.0D);
 		// WorldBorder size is the diameter: center (0,0) with diameter = size makes
-		// the playable area exactly the plate bounds, same as the prepare screen.
+		// the playable area exactly the plate bounds.
 		border.setSize(size);
 
 		world.setTimeOfDay(night ? 18000L : 1000L);

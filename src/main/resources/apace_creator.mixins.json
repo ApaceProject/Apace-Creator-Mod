@@ -7,7 +7,9 @@
 	"client": [
 		"GameMenuScreenMixin",
 		"CreateWorldScreenMixin",
-		"CreateWorldScreenGameTabMixin",
+		"CreateWorldScreenWorldTabMixin",
+		"WorldCreatorMixin",
+		"WorldCreatorWorldTypeMixin",
 		"IntegratedServerMixin",
 		"PlayerManagerMixin"
 	],

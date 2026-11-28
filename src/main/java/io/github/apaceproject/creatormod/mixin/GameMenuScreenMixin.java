@@ -26,7 +26,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class GameMenuScreenMixin extends Screen {
 	private static final Text BUTTON_LABEL = Text.literal("Apace Buildplate");
 	private static final Text DISABLED_TOOLTIP = Text.literal(
-			"Apace buildplates can only be prepared and exported in singleplayer worlds.");
+			"Buildplates can only be exported from singleplayer worlds.");
 
 	/** Row height used by the pause menu grid; shifting by this frees exactly one row. */
 	private static final int ROW_HEIGHT = 24;
