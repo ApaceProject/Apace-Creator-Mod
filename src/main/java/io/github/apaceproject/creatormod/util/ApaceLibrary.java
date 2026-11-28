@@ -1,0 +1,191 @@
+package io.github.apaceproject.creatormod.util;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import io.github.apaceproject.creatormod.ApaceCreatorModClient;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import net.fabricmc.loader.api.FabricLoader;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * The local buildplate library: {@code .minecraft/Apace-Creator/Buildplates/}.
+ *
+ * <p>Apace buildplate ZIPs dropped into this folder can be imported into a
+ * freshly created Buildplate world via the library screen. Entries are listed
+ * with their parsed metadata; a ZIP without valid metadata or missing region
+ * files shows as "(invalid)" and cannot be imported.
+ *
+ * <p>The ZIP format is the same one the export flow produces and the Apace
+ * server consumes: four {@code region/r.X.Z.mca} files, four
+ * {@code entities/r.X.Z.mca} files and a root {@code buildplate_metadata.json}
+ * ({@code {"version":1,"size":<8|16|32>,"offset":<int>,"night":<bool>}}).
+ */
+public final class ApaceLibrary {
+	public static final String FOLDER_PATH = "Apace-Creator/Buildplates";
+	public static final String METADATA_FILE = "buildplate_metadata.json";
+	/** The eight region files every valid buildplate ZIP must contain. */
+	public static final Set<String> REGION_ENTRIES = Set.of(
+			"region/r.-1.-1.mca", "region/r.-1.0.mca", "region/r.0.-1.mca", "region/r.0.0.mca",
+			"entities/r.-1.-1.mca", "entities/r.-1.0.mca", "entities/r.0.-1.mca", "entities/r.0.0.mca");
+
+	private static final String INVALID_MISSING_METADATA = "no metadata";
+	private static final String INVALID_BAD_METADATA = "bad metadata";
+	private static final String INVALID_MISSING_REGIONS = "missing region files";
+
+	/** Parsed buildplate metadata (same shape the Apace server reads). */
+	public record Metadata(int size, int offset, boolean night) {
+	}
+
+	/** One library listing row. */
+	public record Entry(String fileName, String plateName, @Nullable Metadata metadata, boolean valid,
+			@Nullable String invalidReason, long bytes) {
+		public String summary() {
+			if (!this.valid || this.metadata == null) {
+				return "(invalid)" + (this.invalidReason == null ? "" : " — " + this.invalidReason);
+			}
+			Metadata metadata = this.metadata;
+			return metadata.size() + "×" + metadata.size()
+					+ ", ground Y=" + metadata.offset()
+					+ ", night: " + (metadata.night() ? "yes" : "no");
+		}
+	}
+
+	private ApaceLibrary() {
+	}
+
+	/** The library folder, created on demand. */
+	public static Path getDir() {
+		Path dir = FabricLoader.getInstance().getGameDir().resolve(FOLDER_PATH);
+		try {
+			Files.createDirectories(dir);
+		} catch (IOException e) {
+			ApaceCreatorModClient.LOGGER.warn("Could not create the buildplate library folder {}", dir, e);
+		}
+		return dir;
+	}
+
+	/** Lists the *.zip files in the library, sorted by file name. */
+	public static List<Entry> list() {
+		Path dir = getDir();
+		List<Entry> entries = new ArrayList<>();
+		if (!Files.isDirectory(dir)) {
+			return entries;
+		}
+		try (var stream = Files.newDirectoryStream(dir, "*.zip")) {
+			for (Path file : stream) {
+				entries.add(inspect(file));
+			}
+		} catch (IOException e) {
+			ApaceCreatorModClient.LOGGER.warn("Could not list the buildplate library folder {}", dir, e);
+		}
+		entries.sort(Comparator.comparing(Entry::fileName, String.CASE_INSENSITIVE_ORDER));
+		return entries;
+	}
+
+	public static Entry inspect(Path file) {
+		String fileName = file.getFileName().toString();
+		String plateName = fileName.endsWith(".zip")
+				? fileName.substring(0, fileName.length() - 4)
+				: fileName;
+		long bytes;
+		try {
+			bytes = Files.size(file);
+		} catch (IOException e) {
+			bytes = 0;
+		}
+		try (ZipFile zip = new ZipFile(file.toFile(), StandardCharsets.UTF_8)) {
+			Metadata metadata = readMetadata(zip);
+			if (metadata == null) {
+				return new Entry(fileName, plateName, null, false, INVALID_MISSING_METADATA, bytes);
+			}
+			if (!hasAllRegionEntries(zip)) {
+				return new Entry(fileName, plateName, metadata, false, INVALID_MISSING_REGIONS, bytes);
+			}
+			return new Entry(fileName, plateName, metadata, true, null, bytes);
+		} catch (IOException e) {
+			return new Entry(fileName, plateName, null, false, INVALID_BAD_METADATA, bytes);
+		}
+	}
+
+	public static boolean hasAllRegionEntries(ZipFile zip) {
+		for (String entryName : REGION_ENTRIES) {
+			ZipEntry entry = zip.getEntry(entryName);
+			if (entry == null) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Reads and parses {@code buildplate_metadata.json} from an open ZIP; null when absent. */
+	public static @Nullable Metadata readMetadata(ZipFile zip) throws IOException {
+		ZipEntry entry = zip.getEntry(METADATA_FILE);
+		if (entry == null) {
+			return null;
+		}
+		try (InputStream in = zip.getInputStream(entry);
+				InputStreamReader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+			StringBuilder builder = new StringBuilder();
+			char[] buffer = new char[2048];
+			int read;
+			while ((read = reader.read(buffer)) >= 0) {
+				builder.append(buffer, 0, read);
+			}
+			return parseMetadata(builder.toString());
+		}
+	}
+
+	/**
+	 * Parses the metadata JSON the same way the Apace server does
+	 * (version 1, {@code size} of 8/16/32, integer {@code offset}, boolean
+	 * {@code night}); returns null on any mismatch.
+	 */
+	public static @Nullable Metadata parseMetadata(String json) {
+		try {
+			var element = JsonParser.parseString(json);
+			if (!element.isJsonObject()) {
+				return null;
+			}
+			JsonObject object = element.getAsJsonObject();
+			if (!object.has("version") || object.get("version").getAsInt() != 1) {
+				return null;
+			}
+			if (!object.has("size") || !object.has("offset") || !object.has("night")) {
+				return null;
+			}
+			int size = object.get("size").getAsInt();
+			if (size != 8 && size != 16 && size != 32) {
+				return null;
+			}
+			int offset = object.get("offset").getAsInt();
+			if (offset < 0) {
+				return null;
+			}
+			boolean night = object.get("night").getAsBoolean();
+			return new Metadata(size, offset, night);
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
+	/** File-system-safe name for files derived from a plate name. */
+	public static String safeFileName(String name) {
+		String sanitized = name.replaceAll("[^A-Za-z0-9-_]", "_").toLowerCase(Locale.ROOT);
+		if (sanitized.length() > 60) {
+			sanitized = sanitized.substring(0, 60);
+		}
+		return sanitized.isEmpty() ? "buildplate" : sanitized;
+	}
+}

@@ -5,7 +5,11 @@
 	"compatibilityLevel": "JAVA_17",
 	"refmap": "apace_creator.refmap.json",
 	"client": [
-		"GameMenuScreenMixin"
+		"GameMenuScreenMixin",
+		"CreateWorldScreenMixin",
+		"CreateWorldScreenGameTabMixin",
+		"IntegratedServerMixin",
+		"PlayerManagerMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

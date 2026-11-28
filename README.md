@@ -29,9 +29,10 @@ The easiest and fastest way to build Minecraft Earth™ buildplates — a client
 
 ## What it does
 
-* **Create a buildplate world** — pick a plate size of 8, 16 or 32 blocks (32 = adventure scale). The world is created centered on (0, 0), the plate spans `-size/2 .. size/2-1` in both directions and the ground surface sits at Y=63.
+* **Create a buildplate world** — the mod ships a dedicated **Buildplate** world type that is selected by default in the world creation screen. Pick a plate size of 8, 16 or 32 blocks (32 = adventure scale) and create the world: it is a plain void world with a safety bedrock floor, and the mod lays out the plate ground inside the plate bounds on first launch. The plate is centered on (0, 0), spans `-size/2 .. size/2-1` in both directions and the ground surface sits at Y=10. A world border is set exactly on the plate bounds, spawn is placed on the plate and the time is set to a bright morning.
+* **Import existing buildplates** — drop Apace buildplate ZIPs into `.minecraft/Apace-Creator/Buildplates/` and pick one right in the world creation screen ("Load Buildplate…"). The world is created empty and the buildplate — blocks, chests with contents, block entities, mobs and other entities — is injected into it on first launch.
 * **Build with full vanilla tools** — the plate is an ordinary singleplayer world; everything placed inside the plate area becomes part of the buildplate, entities included.
-* **Export from the game menu** — one click produces a ZIP in the Apace buildplate format, ready to upload.
+* **Export from the game menu** — one click produces a ZIP in the Apace buildplate format, ready to upload. Existing (non-Buildplate) worlds can still be prepared in place via the hub's "Prepare / configure this world" step, with the ground surface at Y=63.
 * **Client-side only** — works in regular singleplayer; no server-side mod and no Fabric API required.
 
 ## Requirements
@@ -52,11 +53,20 @@ No releases are published — builds are produced by GitHub Actions on every com
 
 ## How to use
 
-1. **Create a buildplate world** — choose a plate size: 8, 16 or 32 (adventure scale).
+1. **Create a buildplate world** — the world creation screen opens with the **Buildplate** world type preselected. Choose a plate size: 8, 16 or 32 (adventure scale), or press **Load Buildplate…** to import an existing buildplate instead, and click **Create New World**. The mod prepares the plate (or injects the imported ZIP), sets the border, spawn and time automatically.
 2. **Build** — treat it like any singleplayer world. Everything placed inside the plate area ends up in the buildplate.
 3. **Export** — open the game menu (Esc) and hit **Export Buildplate**. The mod writes an Apace buildplate ZIP (see [Buildplate format](#buildplate-format)).
 4. **Import** — in the Apace panel, go to **Admin → Import Buildplate** and upload the ZIP. It becomes a template players can pick.
 5. **Play in AR** — grab the buildplate in the Apace app and place it in the real world.
+
+## Buildplate library
+
+The library folder `.minecraft/Apace-Creator/Buildplates/` collects your buildplate ZIPs:
+
+* The **Open folder** button on the library screen reveals it in the file explorer.
+* Every `*.zip` in the folder is listed with its parsed metadata (size, ground offset, night flag). Files without valid metadata or with missing region files are shown as *(invalid)* and cannot be selected.
+* Picking a plate in the world creation screen imports it into the new world on first launch — blocks, chests with their contents, block entities, mobs and other entities are recreated inside the plate bounds.
+* Imported buildplates should come from the same Minecraft version (1.20.4).
 
 ## Buildplate format
 
@@ -80,16 +90,15 @@ buildplate.zip
 `buildplate_metadata.json`:
 
 ```json
-{"version":1,"size":16,"offset":63,"night":false}
+{"version":1,"size":16,"offset":10,"night":false}
 ```
 
 | Field     | Type | Meaning                                                |
 |-----------|------|--------------------------------------------------------|
 | `version` | int  | Format version, currently `1`                          |
 | `size`    | int  | Plate edge length: `8`, `16` or `32` (adventure scale) |
-| `offset`  | int  | Y level of the ground surface, `63` by default         |
+| `offset`  | int  | Y level of the ground surface: `10` for Buildplate worlds, `63` for prepared worlds |
 | `night`   | bool | Whether the buildplate plays at night                  |
-
 ## Building from source
 
 Requires JDK 17:

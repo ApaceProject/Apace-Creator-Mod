@@ -1,0 +1,337 @@
+package io.github.apaceproject.creatormod.util;
+
+import io.github.apaceproject.creatormod.ApaceCreatorModClient;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.function.Function;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityType;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtList;
+import net.minecraft.registry.Registries;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.state.StateManager;
+import net.minecraft.state.property.Property;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
+import net.minecraft.world.World;
+import net.minecraft.world.chunk.WorldChunk;
+import net.minecraft.world.storage.RegionFile;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Injects an Apace buildplate ZIP (the same format the export flow writes and
+ * the Apace server consumes) into a freshly created, still empty Buildplate
+ * world.
+ *
+ * <p>The four region files of the ZIP are read with plain {@link RegionFile}
+ * handles and their chunk NBTs are decoded by hand: block states via palette +
+ * bit-storage decode, block entities via {@link BlockEntity#createFromNbt} and
+ * entities via {@link EntityType#loadEntityWithPassengers} — all applied into
+ * the live server world, only inside the plate bounds. Must run on the server
+ * thread (typically the integrated server's first tick).
+ *
+ * <p>Note: the chunk NBT is copied as-is, so the ZIP should have been produced
+ * by the same Minecraft version (1.20.4). Older ZIPs may contain state or
+ * entity formats the current version cannot decode; unknown palette entries
+ * become air.
+ */
+public final class BuildplateImport {
+	/** Blocks in one 16x16x16 chunk section. */
+	private static final int SECTION_VOLUME = 16 * 16 * 16;
+	/** Block ids per palette entry to bits, minimum 4 (Anvil block palette rule). */
+	private static final int MIN_PALETTE_BITS = 4;
+	private static final List<String> REGION_FILE_NAMES =
+			List.of("r.-1.-1.mca", "r.-1.0.mca", "r.0.-1.mca", "r.0.0.mca");
+
+	private BuildplateImport() {
+	}
+
+	public record Result(String plateName, int size, int offset, boolean night,
+			int blocksSet, int blockEntities, int entities) {
+	}
+
+	public static Result inject(MinecraftServer server, ServerWorld world, Path zipPath,
+			String plateName) throws IOException {
+		long startedAt = System.currentTimeMillis();
+		ApaceLibrary.Metadata metadata;
+		Path tempDir = Files.createTempDirectory("apace-buildplate-import");
+		try (ZipFile zip = new ZipFile(zipPath.toFile(), StandardCharsets.UTF_8)) {
+			ApaceLibrary.Metadata parsed = ApaceLibrary.readMetadata(zip);
+			if (parsed == null) {
+				throw new IOException("Buildplate ZIP has no valid " + ApaceLibrary.METADATA_FILE);
+			}
+			metadata = parsed;
+			// Copy the region files out of the ZIP so they can be opened as
+			// ordinary RegionFiles; a buildplate ZIP is at most a few megabytes.
+			extractRegionEntries(zip, "region", tempDir.resolve("region"));
+			extractRegionEntries(zip, "entities", tempDir.resolve("entities"));
+		}
+
+		int size = metadata.size();
+		int plateMin = -size / 2;
+		int plateMax = size / 2 - 1;
+		int blocksSet = 0;
+		int blockEntities = 0;
+		int entities = 0;
+
+		try {
+			// Every plate size (8/16/32) lives entirely in the chunks -1..0 on both axes.
+			for (int chunkX = -1; chunkX <= 0; chunkX++) {
+				for (int chunkZ = -1; chunkZ <= 0; chunkZ++) {
+					ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
+					blocksSet += applyChunkBlocks(world, tempDir.resolve("region"), chunkPos,
+							plateMin, plateMax);
+					blockEntities += applyChunkBlockEntities(world, tempDir.resolve("region"), chunkPos,
+							plateMin, plateMax);
+					entities += spawnChunkEntities(world, tempDir.resolve("entities"), chunkPos,
+							plateMin, plateMax);
+				}
+			}
+		} finally {
+			deleteRecursively(tempDir);
+		}
+
+		long millis = System.currentTimeMillis() - startedAt;
+		ApaceCreatorModClient.LOGGER.info(
+				"Imported buildplate '{}' (size {}, offset {}): {} blocks, {} block entities, {} entities in {} ms",
+				plateName, size, metadata.offset(), blocksSet, blockEntities, entities, millis);
+		return new Result(plateName, size, metadata.offset(), metadata.night(), blocksSet, blockEntities, entities);
+	}
+
+	private static void extractRegionEntries(ZipFile zip, String sourceDirName, Path destDir) throws IOException {
+		Files.createDirectories(destDir);
+		for (String fileName : REGION_FILE_NAMES) {
+			ZipEntry entry = zip.getEntry(sourceDirName + "/" + fileName);
+			if (entry == null) {
+				throw new IOException("Buildplate ZIP is missing " + sourceDirName + "/" + fileName);
+			}
+			try (var in = zip.getInputStream(entry)) {
+				Files.copy(in, destDir.resolve(fileName));
+			}
+		}
+	}
+
+	/** Reads one chunk's block states from the ZIP and writes them into the live world. */
+	private static int applyChunkBlocks(ServerWorld world, Path regionDir, ChunkPos chunkPos,
+			int plateMin, int plateMax) throws IOException {
+		NbtCompound chunkNbt = readChunkNbt(regionDir, chunkPos);
+		if (chunkNbt == null) {
+			return 0;
+		}
+		int bottomY = world.getBottomY();
+		int topY = world.getTopY();
+		int changed = 0;
+
+		NbtList sections = chunkNbt.getList("sections", NbtElement.COMPOUND_TYPE);
+		for (int sectionIndex = 0; sectionIndex < sections.size(); sectionIndex++) {
+			NbtCompound section = sections.getCompound(sectionIndex);
+			if (!section.contains("block_states", NbtElement.COMPOUND_TYPE)) {
+				continue; // Fully empty (air) section.
+			}
+			NbtCompound blockStates = section.getCompound("block_states");
+			NbtList palette = blockStates.getList("palette", NbtElement.COMPOUND_TYPE);
+			int paletteSize = palette.size();
+			if (paletteSize == 0) {
+				continue;
+			}
+			BlockState[] states = new BlockState[paletteSize];
+			for (int i = 0; i < paletteSize; i++) {
+				states[i] = stateFromPaletteEntry(palette.getCompound(i));
+			}
+
+			int sectionBaseY = section.getByte("Y") << 4;
+			int startY = Math.max(sectionBaseY, bottomY);
+			int endY = Math.min(sectionBaseY + 16, topY);
+			if (startY >= endY) {
+				continue;
+			}
+
+			// A section whose palette has a single entry stores no data array;
+			// every one of its blocks is palette entry 0.
+			long[] data = paletteSize == 1 ? null : blockStates.contains("data", NbtElement.LONG_ARRAY_TYPE)
+					? blockStates.getLongArray("data")
+					: null;
+			if (paletteSize > 1 && data == null) {
+				continue; // Defensive: malformed section, skip instead of guessing.
+			}
+
+			for (int y = startY; y < endY; y++) {
+				int sectionY = y - sectionBaseY;
+				for (int z = 0; z < 16; z++) {
+					int worldZ = chunkPos.z * 16 + z;
+					if (worldZ < plateMin || worldZ > plateMax) {
+						continue; // Only inside the plate bounds.
+					}
+					for (int x = 0; x < 16; x++) {
+						int worldX = chunkPos.x * 16 + x;
+						if (worldX < plateMin || worldX > plateMax) {
+							continue;
+						}
+						// Anvil section voxel index: x fastest, then z, then y.
+						int index = sectionY * 256 + z * 16 + x;
+						BlockState target = data == null ? states[0] : states[paletteIndex(data, index, paletteSize)];
+						if (target == null) {
+							continue;
+						}
+						BlockPos pos = new BlockPos(worldX, y, worldZ);
+						if (world.getBlockState(pos) != target) {
+							world.setBlockState(pos, target, BuildplatePresets.SET_FLAGS);
+							changed++;
+						}
+					}
+				}
+			}
+		}
+		return changed;
+	}
+
+	/** Re-attaches one chunk's block entities (chests with contents, signs, …). */
+	private static int applyChunkBlockEntities(ServerWorld world, Path regionDir, ChunkPos chunkPos,
+			int plateMin, int plateMax) throws IOException {
+		NbtCompound chunkNbt = readChunkNbt(regionDir, chunkPos);
+		if (chunkNbt == null) {
+			return 0;
+		}
+		int loaded = 0;
+		NbtList blockEntities = chunkNbt.getList("block_entities", NbtElement.COMPOUND_TYPE);
+		for (int i = 0; i < blockEntities.size(); i++) {
+			NbtCompound beNbt = blockEntities.getCompound(i);
+			BlockPos pos = new BlockPos(beNbt.getInt("x"), beNbt.getInt("y"), beNbt.getInt("z"));
+			if (pos.getX() < plateMin || pos.getX() > plateMax
+					|| pos.getZ() < plateMin || pos.getZ() > plateMax) {
+				continue;
+			}
+			BlockState state = world.getBlockState(pos);
+			BlockEntity blockEntity = BlockEntity.createFromNbt(pos, state, beNbt);
+			if (blockEntity == null) {
+				ApaceCreatorModClient.LOGGER.warn("Could not load block entity {} from the buildplate ZIP",
+						beNbt.getString("id"));
+				continue;
+			}
+			// Mirrors the vanilla chunk-loading path (WorldChunk#loadBlockEntity):
+			// setWorld + tickers + game event listeners.
+			((WorldChunk) world.getChunk(chunkPos.x, chunkPos.z)).addBlockEntity(blockEntity);
+			loaded++;
+		}
+		return loaded;
+	}
+
+	/** Spawns one chunk's stored entities (mobs, armor stands, item frames, …). */
+	private static int spawnChunkEntities(ServerWorld world, Path entitiesDir, ChunkPos chunkPos,
+			int plateMin, int plateMax) throws IOException {
+		NbtCompound chunkNbt = readChunkNbt(entitiesDir, chunkPos);
+		if (chunkNbt == null) {
+			return 0;
+		}
+		int spawned = 0;
+		NbtList entityList = chunkNbt.getList("Entities", NbtElement.COMPOUND_TYPE);
+		for (int i = 0; i < entityList.size(); i++) {
+			NbtCompound entityNbt = entityList.getCompound(i).copy();
+			Entity entity = EntityType.loadEntityWithPassengers(entityNbt, world, Function.identity());
+			if (entity == null) {
+				continue;
+			}
+			if (entity.getX() < plateMin || entity.getX() > plateMax
+					|| entity.getZ() < plateMin || entity.getZ() > plateMax) {
+				entity.discard();
+				continue;
+			}
+			if (world.spawnNewEntityAndPassengers(entity)) {
+				spawned++;
+			}
+		}
+		return spawned;
+	}
+
+	/** Opens one region file from the ZIP copy and reads a chunk's raw NBT; null when absent. */
+	private static @Nullable NbtCompound readChunkNbt(Path dir, ChunkPos chunkPos) throws IOException {
+		Path file = dir.resolve("r." + (chunkPos.x >> 5) + "." + (chunkPos.z >> 5) + ".mca");
+		if (!Files.exists(file)) {
+			return null;
+		}
+		try (RegionFile region = new RegionFile(file, dir, false);
+				DataInputStream in = region.getChunkInputStream(chunkPos)) {
+			if (in == null) {
+				return null;
+			}
+			return NbtIo.readCompound(in);
+		}
+	}
+
+	/** Decodes one palette index from the packed bit storage (no values span longs). */
+	private static int paletteIndex(long[] data, int index, int paletteSize) {
+		int bits = Math.max(MIN_PALETTE_BITS, 32 - Integer.numberOfLeadingZeros(paletteSize - 1));
+		int valuesPerLong = 64 / bits;
+		int longIndex = index / valuesPerLong;
+		if (longIndex >= data.length) {
+			return 0; // Defensive: truncated data array.
+		}
+		int paletteId = (int) ((data[longIndex] >>> ((index % valuesPerLong) * bits)) & ((1L << bits) - 1));
+		return paletteId < paletteSize ? paletteId : 0;
+	}
+
+	/** Palette entry to {@link BlockState}: plain id plus optional state properties. */
+	private static @Nullable BlockState stateFromPaletteEntry(NbtCompound paletteEntry) {
+		String name = paletteEntry.getString("Name");
+		if (name.isEmpty()) {
+			return Blocks.AIR.getDefaultState();
+		}
+		Identifier id = Identifier.tryParse(name);
+		if (id == null) {
+			return Blocks.AIR.getDefaultState();
+		}
+		// Unknown blocks (e.g. from a newer version) resolve to air.
+		net.minecraft.block.Block block = Registries.BLOCK.get(id);
+		BlockState state = block.getDefaultState();
+		if (!paletteEntry.contains("Properties", NbtElement.COMPOUND_TYPE)) {
+			return state;
+		}
+		NbtCompound properties = paletteEntry.getCompound("Properties");
+		StateManager<net.minecraft.block.Block, BlockState> stateManager = block.getStateManager();
+		for (String key : properties.getKeys()) {
+			Property<?> property = stateManager.getProperty(key);
+			if (property == null) {
+				continue;
+			}
+			state = withProperty(state, property, properties.getString(key));
+		}
+		return state;
+	}
+
+	private static <T extends Comparable<T>> BlockState withProperty(BlockState state, Property<T> property,
+			String value) {
+		return property.parse(value).map(parsed -> state.with(property, parsed)).orElse(state);
+	}
+
+	private static void deleteRecursively(Path dir) {
+		try {
+			Files.walk(dir)
+					.sorted(Comparator.reverseOrder())
+					.forEach(path -> {
+						try {
+							Files.delete(path);
+						} catch (IOException e) {
+							ApaceCreatorModClient.LOGGER.warn("Could not delete temp file {}", path, e);
+						}
+					});
+		} catch (IOException e) {
+			ApaceCreatorModClient.LOGGER.warn("Could not clean up temp dir {}", dir, e);
+		}
+	}
+}

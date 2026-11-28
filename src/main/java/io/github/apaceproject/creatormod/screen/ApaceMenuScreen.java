@@ -4,7 +4,7 @@ import io.github.apaceproject.creatormod.ApaceState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.world.SelectWorldScreen;
+import net.minecraft.client.gui.screen.world.CreateWorldScreen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.integrated.IntegratedServer;
@@ -20,13 +20,15 @@ import org.jetbrains.annotations.Nullable;
  */
 public class ApaceMenuScreen extends Screen {
 	private static final Text HELPER_TEXT = Text.literal(
-			"Create a buildplate, build it, export it for your Apace server.");
+			"Create buildplate worlds from the world creation screen (Buildplate world type),");
+	private static final Text HELPER_TEXT_2 = Text.literal(
+			"or prepare and export this world for your Apace server.");
 	private static final Text NOT_CONFIGURED_TEXT = Text.literal("Not configured yet");
 	private static final Text PREPARE_LABEL = Text.literal("Prepare / configure this world…");
 	private static final Text PREPARE_DISABLED_TOOLTIP = Text.literal("Open a singleplayer world first");
 	private static final Text EXPORT_LABEL = Text.literal("Export buildplate (.zip)");
 	private static final Text EXPORT_DISABLED_TOOLTIP = Text.literal("Prepare the world first");
-	private static final Text WORLDS_LABEL = Text.literal("New singleplayer world…");
+	private static final Text WORLDS_LABEL = Text.literal("New buildplate world…");
 	private static final Text[] FOOTNOTES = {
 			Text.literal("Build only inside the plate bounds."),
 			Text.literal("Blocks outside are not part of the buildplate.")
@@ -83,7 +85,7 @@ public class ApaceMenuScreen extends Screen {
 
 		if (!this.inGame) {
 			this.addDrawableChild(ButtonWidget.builder(WORLDS_LABEL,
-					btn -> client.setScreen(new SelectWorldScreen(this)))
+					btn -> CreateWorldScreen.create(client, this))
 					.dimensions(centerX - BUTTON_WIDTH / 2,
 							buttonsY + 2 * (BUTTON_HEIGHT + BUTTON_SPACING), BUTTON_WIDTH, BUTTON_HEIGHT)
 					.build());
@@ -121,6 +123,7 @@ public class ApaceMenuScreen extends Screen {
 		int centerX = this.width / 2;
 		context.drawCenteredTextWithShadow(this.textRenderer, this.title, centerX, this.titleY(), TITLE_COLOR);
 		context.drawCenteredTextWithShadow(this.textRenderer, HELPER_TEXT, centerX, this.helperY(), HELPER_COLOR);
+		context.drawCenteredTextWithShadow(this.textRenderer, HELPER_TEXT_2, centerX, this.helperY() + 10, HELPER_COLOR);
 
 		Text status = this.statusText();
 		int statusColor = this.plateState != null && this.plateState.configured()
@@ -156,7 +159,7 @@ public class ApaceMenuScreen extends Screen {
 	}
 
 	private int statusY() {
-		return this.helperY() + 22;
+		return this.helperY() + 32;
 	}
 
 	private int buttonsY() {
