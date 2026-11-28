@@ -87,22 +87,17 @@ public final class BuildplateWorldStart {
 				size = result.size();
 				offset = result.offset();
 				night = result.night();
-				messages = List.of(
-						Text.literal("Buildplate '" + result.plateName() + "' loaded (size " + result.size()
-								+ ", ground Y=" + result.offset() + ").").formatted(Formatting.GREEN),
-						Text.literal("Blocks set: " + result.blocksSet()
-								+ ", block entities: " + result.blockEntities()
-								+ ", entities: " + result.entities() + ".").formatted(Formatting.GRAY));
+				messages = List.of(Text.literal(
+						"Buildplate '" + result.plateName() + "' (" + result.size() + "×" + result.size()
+								+ ") ready. Build inside the border, then open the Game Menu (Esc) → Export.")
+						.formatted(Formatting.GREEN));
 			} else {
 				offset = BuildplatePresets.PLATE_OFFSET;
 				night = false;
 				BuildplatePresets.buildTemplate(overworld, size);
-				messages = List.of(
-						Text.literal("Buildplate world ready: " + size + "×" + size
-								+ " (ground Y=" + BuildplatePresets.PLATE_OFFSET + ", border set).")
-								.formatted(Formatting.GREEN),
-						Text.literal("Build inside the border, then choose Apace Buildplate → Export buildplate in the Esc menu.")
-								.formatted(Formatting.GRAY));
+				messages = List.of(Text.literal(
+						"Buildplate " + size + "×" + size + " ready. Build inside the border, then open the Game Menu (Esc) → Export.")
+						.formatted(Formatting.GREEN));
 			}
 
 			BuildplatePresets.applyWorldSetup(server, overworld, size, offset, night);

@@ -23,27 +23,31 @@ import net.minecraft.util.WorldSavePath;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Buildplate export screen: reviews the configured plate, tweaks the metadata
- * offset and night flag, then writes the Apace buildplate ZIP.
+ * Buildplate export screen: reviews the configured plate, tweaks the ground
+ * level and the night flag, then writes the Apace buildplate ZIP and shows
+ * where it landed.
  *
  * <p>The export sequence runs {@code server.saveAll(false, true, false)} on the
  * server thread (so all chunks are flushed to disk) and then performs the
  * heavy region file copying on a worker thread, keeping this screen responsive.
  */
 public class PlateExportScreen extends Screen {
-	private static final Text OFFSET_LABEL = Text.literal("Ground Y offset:");
+	private static final Text OFFSET_LABEL = Text.literal("Ground surface Y:");
 	private static final Text NIGHT_LABEL = Text.literal("Night buildplate");
-	private static final Text EXPORT_LABEL = Text.literal("Export now");
+	private static final Text EXPORT_LABEL = Text.literal("Export Buildplate");
 	private static final Text EXPORTING_LABEL = Text.literal("Exporting…");
 	private static final Text SAVING_STATUS = Text.literal("Saving world…");
 	private static final Text EXPORTING_STATUS = Text.literal("Exporting buildplate…");
-	private static final Text OFFSET_ERROR = Text.literal("Offset must be a number between 0 and 200.");
-	private static final Text WARNING_HEADING = Text.literal("Warning — blocks not supported by Minecraft Earth:");
-	private static final Text WARNING_HELPER = Text.literal(
-			"These blocks will not appear in Minecraft Earth (client shows air).");
+	private static final Text OFFSET_ERROR = Text.literal("Enter a number between 0 and 200.");
+	private static final Text WARNING_HEADING = Text.literal("Blocks Minecraft Earth cannot show (they become air):");
 	private static final Text OPEN_FOLDER_LABEL = Text.literal("Open folder");
+	private static final Text SUCCESS_HEADING = Text.literal("Buildplate exported.");
+	/** One line telling the player what the ZIP actually is. */
+	private static final Text ZIP_EXPLANATION = Text.literal(
+			"The ZIP holds the terrain and entities of the plate area plus its metadata — upload it to your Apace server.");
 
-	private static final int MAX_WARNING_ENTRIES = 12;
+	/** Readability cap for the unsupported-blocks list. */
+	private static final int MAX_WARNING_ENTRIES = 10;
 	private static final int WARNING_LINE_PITCH = 10;
 	private static final int OFFSET_FIELD_WIDTH = 50;
 	private static final int BUTTON_HEIGHT = ButtonWidget.DEFAULT_HEIGHT;
@@ -101,7 +105,7 @@ public class PlateExportScreen extends Screen {
 	protected void init() {
 		int centerX = this.width / 2;
 
-		// Read-only plate summary with an editable ground offset next to it.
+		// Editable ground level (Y) with a label left of the field.
 		int labelWidth = this.textRenderer.getWidth(OFFSET_LABEL);
 		int rowX = centerX - (labelWidth + 8 + OFFSET_FIELD_WIDTH) / 2;
 		this.offsetField = new TextFieldWidget(this.textRenderer, rowX + labelWidth + 8,
@@ -215,7 +219,7 @@ public class PlateExportScreen extends Screen {
 		this.exporting = false;
 		this.exportedZip = result.zipFile();
 		this.unsupportedBlocks = result.unsupportedBlocks();
-		this.setStatus(Text.literal("Exported: " + result.zipFile()), SUCCESS_COLOR);
+		this.setStatus(SUCCESS_HEADING, SUCCESS_COLOR);
 		this.clearAndInit(); // Reveals the "Open folder" button and the warnings.
 	}
 
@@ -257,9 +261,12 @@ public class PlateExportScreen extends Screen {
 		this.renderBackground(context, mouseX, mouseY, delta);
 		int centerX = this.width / 2;
 		context.drawCenteredTextWithShadow(this.textRenderer, this.title, centerX, this.titleY(), TITLE_COLOR);
-		context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("Plate: " + this.state.size() + "×"
-				+ this.state.size() + " (ground surface Y=" + this.state.offset() + ")"),
-				centerX, this.summaryY(), TEXT_COLOR);
+
+		// Summary block: size, ground level and time of day, plus one line on
+		// what the exported ZIP contains.
+		context.drawCenteredTextWithShadow(this.textRenderer, this.summaryLine(), centerX, this.summaryY(), TEXT_COLOR);
+		context.drawCenteredTextWithShadow(this.textRenderer, ZIP_EXPLANATION, centerX, this.summaryY() + 10,
+				HELPER_COLOR);
 
 		// Label left of the offset field, vertically centered against it.
 		int labelWidth = this.textRenderer.getWidth(OFFSET_LABEL);
@@ -267,7 +274,7 @@ public class PlateExportScreen extends Screen {
 		context.drawTextWithShadow(this.textRenderer, OFFSET_LABEL, rowX, this.offsetRowY() + 6, TEXT_COLOR);
 
 		String fileName = BuildplateExporter.targetFileName(this.worldName, this.state.size());
-		context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("→ " + fileName),
+		context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("Will be saved as: " + fileName),
 				centerX, this.fileNameY(), HELPER_COLOR);
 
 		if (!this.offsetValid && !this.exporting) {
@@ -278,9 +285,24 @@ public class PlateExportScreen extends Screen {
 		if (this.status != null) {
 			context.drawCenteredTextWithShadow(this.textRenderer, this.status, centerX, this.statusY(), this.statusColor);
 		}
+		if (this.exportedZip != null) {
+			// Result block: the full path to the produced file. Trimmed from the
+			// front on narrow screens so the file name stays visible.
+			String path = this.exportedZip.toAbsolutePath().normalize().toString();
+			String fitted = this.textRenderer.trimToWidth(path, this.width - 20, true);
+			context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(fitted),
+					centerX, this.statusY() + 10, HELPER_COLOR);
+		}
 
 		this.renderWarnings(context, centerX, this.warningsY());
 		super.render(context, mouseX, mouseY, delta);
+	}
+
+	/** "Plate size 16×16 · ground Y=10 · daytime" (or "night"). */
+	private Text summaryLine() {
+		return Text.literal("Plate size " + this.state.size() + "×" + this.state.size()
+				+ " · ground Y=" + this.exportOffset
+				+ " · " + (this.night ? "night" : "daytime"));
 	}
 
 	private void renderWarnings(DrawContext context, int centerX, int startY) {
@@ -297,23 +319,26 @@ public class PlateExportScreen extends Screen {
 		List<Map.Entry<String, Integer>> entries = new ArrayList<>(this.unsupportedBlocks.entrySet());
 		int shown = 0;
 		int x = centerX - 130;
-		for (Map.Entry<String, Integer> entry : entries) {
-			if (shown >= maxEntries) {
-				break;
+		if (maxEntries > 0) {
+			for (Map.Entry<String, Integer> entry : entries) {
+				if (shown >= maxEntries) {
+					break;
+				}
+				context.drawTextWithShadow(this.textRenderer,
+						Text.literal("  " + entry.getKey() + " × " + entry.getValue()), x, y, WARNING_COLOR);
+				shown++;
+				y += WARNING_LINE_PITCH;
 			}
-			context.drawTextWithShadow(this.textRenderer,
-					Text.literal("  " + entry.getKey() + " × " + entry.getValue()), x, y, WARNING_COLOR);
-			shown++;
-			y += WARNING_LINE_PITCH;
+			int hidden = entries.size() - shown;
+			if (hidden > 0) {
+				context.drawTextWithShadow(this.textRenderer,
+						Text.literal("  …and " + hidden + " more"), x, y, WARNING_COLOR);
+				y += WARNING_LINE_PITCH;
+			}
 		}
-		int hidden = entries.size() - shown;
-		if (hidden > 0) {
-			context.drawTextWithShadow(this.textRenderer,
-					Text.literal("  …and " + hidden + " more"), x, y, WARNING_COLOR);
-			y += WARNING_LINE_PITCH;
-		}
-		context.drawCenteredTextWithShadow(this.textRenderer, WARNING_HELPER,
-				centerX, Math.max(y, Math.min(startY, bottomLimit - WARNING_LINE_PITCH)), HELPER_COLOR);
+		context.drawTextWithShadow(this.textRenderer,
+				Text.literal("  They still work in normal Minecraft — only the AR view is affected."),
+				x, Math.min(y, bottomLimit - WARNING_LINE_PITCH), HELPER_COLOR);
 	}
 
 	private int titleY() {
@@ -321,11 +346,11 @@ public class PlateExportScreen extends Screen {
 	}
 
 	private int summaryY() {
-		return this.titleY() + 14;
+		return this.titleY() + 16;
 	}
 
 	private int offsetRowY() {
-		return this.summaryY() + 20;
+		return this.summaryY() + 26;
 	}
 
 	private int nightCheckboxY() {
@@ -337,7 +362,7 @@ public class PlateExportScreen extends Screen {
 	}
 
 	private int exportButtonY() {
-		return this.fileNameY() + 12;
+		return this.fileNameY() + 14;
 	}
 
 	private int statusY() {
@@ -345,7 +370,7 @@ public class PlateExportScreen extends Screen {
 	}
 
 	private int warningsY() {
-		return this.statusY() + 12;
+		return this.statusY() + 22;
 	}
 
 	@Override

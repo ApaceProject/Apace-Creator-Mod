@@ -6,6 +6,7 @@
 	"refmap": "apace_creator.refmap.json",
 	"client": [
 		"GameMenuScreenMixin",
+		"TitleScreenMixin",
 		"CreateWorldScreenMixin",
 		"CreateWorldScreenWorldTabMixin",
 		"WorldCreatorMixin",

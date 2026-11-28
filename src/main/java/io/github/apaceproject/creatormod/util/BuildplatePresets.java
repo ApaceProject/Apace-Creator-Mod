@@ -120,11 +120,14 @@ public final class BuildplatePresets {
 	}
 
 	/**
-	 * Lays out the plate ground template inside the four chunks around the
-	 * origin. Columns inside the plate bounds get the full ground stack
-	 * (bedrock Y=0, stone, dirt, grass at {@link #PLATE_OFFSET}); everything
-	 * else is cleared to air, keeping only the generator's safety bedrock layer
-	 * at the very bottom of the world. Must run on the server thread.
+	 * Lays out the plate ground template on exactly the chosen plate bounds:
+	 * every column with {@code plateMin <= x <= plateMax} and
+	 * {@code plateMin <= z <= plateMax} gets the full ground stack (bedrock
+	 * Y=0, stone Y=1..4, dirt Y=5..9, grass at {@link #PLATE_OFFSET}), and
+	 * nothing at all is written outside those bounds — the Buildplate preset is
+	 * void with only the generator's safety bedrock layer at the very bottom of
+	 * the world, so the world outside the plate stays empty. Must run on the
+	 * server thread.
 	 */
 	public static void buildTemplate(ServerWorld world, int size) {
 		int plateMin = -size / 2;
@@ -139,19 +142,14 @@ public final class BuildplatePresets {
 		BlockState air = Blocks.AIR.getDefaultState();
 
 		int changed = 0;
-		for (int chunkX = -1; chunkX <= 0; chunkX++) {
-			for (int chunkZ = -1; chunkZ <= 0; chunkZ++) {
-				for (int x = chunkX << 4; x < (chunkX + 1) << 4; x++) {
-					for (int z = chunkZ << 4; z < (chunkZ + 1) << 4; z++) {
-						boolean inPlate = x >= plateMin && x <= plateMax && z >= plateMin && z <= plateMax;
-						for (int y = minY; y <= maxY; y++) {
-							BlockState target = templateState(inPlate, y, grass, dirt, stone, bedrock, air);
-							BlockPos pos = new BlockPos(x, y, z);
-							if (world.getBlockState(pos) != target) {
-								world.setBlockState(pos, target, SET_FLAGS);
-								changed++;
-							}
-						}
+		for (int x = plateMin; x <= plateMax; x++) {
+			for (int z = plateMin; z <= plateMax; z++) {
+				for (int y = minY; y <= maxY; y++) {
+					BlockState target = templateState(y, grass, dirt, stone, bedrock, air);
+					BlockPos pos = new BlockPos(x, y, z);
+					if (world.getBlockState(pos) != target) {
+						world.setBlockState(pos, target, SET_FLAGS);
+						changed++;
 					}
 				}
 			}
@@ -160,16 +158,14 @@ public final class BuildplatePresets {
 		ApaceCreatorModClient.LOGGER.debug("Buildplate template: {} blocks written (size {})", changed, size);
 	}
 
-	private static BlockState templateState(boolean inPlate, int y, BlockState grass, BlockState dirt,
+	/** One column of the plate ground stack: bedrock@0, stone 1-4, dirt 5-9, grass@10, air elsewhere. */
+	private static BlockState templateState(int y, BlockState grass, BlockState dirt,
 			BlockState stone, BlockState bedrock, BlockState air) {
 		if (y > PLATE_OFFSET || y < PLATE_OFFSET - 10) {
 			return air;
 		}
 		if (y == PLATE_OFFSET) {
 			return grass;
-		}
-		if (!inPlate) {
-			return air;
 		}
 		if (y == PLATE_OFFSET - 10) {
 			return bedrock;
@@ -179,9 +175,11 @@ public final class BuildplatePresets {
 
 	/**
 	 * Applies the shared world setup for a buildplate world: world border exactly
-	 * on the plate bounds (centered on 0,0), morning (or night) time, spawn at the
-	 * plate center one block above the ground, and the persisted {@link ApaceState}.
-	 * Must run on the server thread.
+	 * on the plate bounds (centered on 0,0), clear weather, morning (or night)
+	 * time, spawn at the plate center one block above the ground, and the
+	 * persisted {@link ApaceState}. The gamemode is never touched — the host
+	 * plays with whatever they picked on the world creation screen. Must run on
+	 * the server thread.
 	 */
 	public static void applyWorldSetup(MinecraftServer server, ServerWorld world, int size, int offset,
 			boolean night) {
@@ -192,6 +190,9 @@ public final class BuildplatePresets {
 		border.setSize(size);
 
 		world.setTimeOfDay(night ? 18000L : 1000L);
+		// Clear sky for the whole session (same call shape as vanilla "/weather
+		// clear"; durations are tick counts).
+		world.setWeather(600000, 0, false, false);
 		world.setSpawnPos(new BlockPos(0, offset + 1, 0), 0.0f);
 
 		ApaceState state = ApaceState.get(world);

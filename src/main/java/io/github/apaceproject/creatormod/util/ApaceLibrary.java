@@ -40,8 +40,8 @@ public final class ApaceLibrary {
 			"region/r.-1.-1.mca", "region/r.-1.0.mca", "region/r.0.-1.mca", "region/r.0.0.mca",
 			"entities/r.-1.-1.mca", "entities/r.-1.0.mca", "entities/r.0.-1.mca", "entities/r.0.0.mca");
 
-	private static final String INVALID_MISSING_METADATA = "no metadata";
-	private static final String INVALID_BAD_METADATA = "bad metadata";
+	private static final String INVALID_MISSING_METADATA = "no metadata file";
+	private static final String INVALID_BAD_METADATA = "unreadable file";
 	private static final String INVALID_MISSING_REGIONS = "missing region files";
 
 	/** Parsed buildplate metadata (same shape the Apace server reads). */
@@ -53,12 +53,13 @@ public final class ApaceLibrary {
 			@Nullable String invalidReason, long bytes) {
 		public String summary() {
 			if (!this.valid || this.metadata == null) {
-				return "(invalid)" + (this.invalidReason == null ? "" : " — " + this.invalidReason);
+				return "Not a valid buildplate"
+						+ (this.invalidReason == null ? "" : " — " + this.invalidReason);
 			}
 			Metadata metadata = this.metadata;
 			return metadata.size() + "×" + metadata.size()
-					+ ", ground Y=" + metadata.offset()
-					+ ", night: " + (metadata.night() ? "yes" : "no");
+					+ " · ground Y=" + metadata.offset()
+					+ " · " + (metadata.night() ? "night" : "daytime");
 		}
 	}
 

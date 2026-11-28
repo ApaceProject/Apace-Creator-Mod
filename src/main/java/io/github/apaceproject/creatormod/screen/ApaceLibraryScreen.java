@@ -9,8 +9,8 @@ import java.util.function.Consumer;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.AlwaysSelectedEntryListWidget;
+import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.screen.ScreenTexts;
 import net.minecraft.text.Text;
 import org.jetbrains.annotations.Nullable;
@@ -22,15 +22,16 @@ import org.jetbrains.annotations.Nullable;
  *
  * <p>Picking an entry reports it back through the {@code onSelect} callback
  * (null when the player picks "None", i.e. no import). Invalid entries — no or
- * bad metadata, missing region files — are listed but not selectable.
+ * bad metadata, missing region files — are listed with the reason but cannot be
+ * selected.
  */
 public class ApaceLibraryScreen extends Screen {
-	private static final Text HELPER_TEXT = Text.literal("Drop Apace buildplate .zip files into this folder.");
-	private static final Text EMPTY_TEXT = Text.literal("No buildplates found.");
 	private static final Text NONE_LABEL = Text.literal("None — create an empty plate");
 	private static final Text OPEN_FOLDER_LABEL = Text.literal("Open folder");
 	private static final Text REFRESH_LABEL = Text.literal("Refresh");
 	private static final Text SELECT_LABEL = Text.literal("Select");
+	private static final Text SELECT_DISABLED_TOOLTIP = Text.literal("Pick a buildplate from the list first.");
+	private static final Text EMPTY_TEXT = Text.literal("No buildplates here yet.");
 
 	private static final int PAIRED_BUTTON_WIDTH = 98;
 	private static final int BUTTON_HEIGHT = ButtonWidget.DEFAULT_HEIGHT;
@@ -45,11 +46,13 @@ public class ApaceLibraryScreen extends Screen {
 	private final Screen parent;
 	private final boolean hasPendingImport;
 	private final Consumer<ApaceLibrary.@Nullable Entry> onSelect;
+	/** Library folder, resolved once at screen init (not per render frame). */
+	private final Path libraryDir;
 
 	@Nullable
 	private PlateList list;
 	@Nullable
-	private ButtonWidget selectButton;
+	private DisabledTooltipButton selectButton;
 	@Nullable
 	private ButtonWidget openFolderButton;
 	@Nullable
@@ -61,6 +64,7 @@ public class ApaceLibraryScreen extends Screen {
 		this.parent = parent;
 		this.hasPendingImport = hasPendingImport;
 		this.onSelect = onSelect;
+		this.libraryDir = ApaceLibrary.getDir();
 	}
 
 	@Override
@@ -77,10 +81,10 @@ public class ApaceLibraryScreen extends Screen {
 				.dimensions(centerX + 4, this.height - 52, PAIRED_BUTTON_WIDTH, BUTTON_HEIGHT)
 				.build());
 
-		this.selectButton = this.addDrawableChild(ButtonWidget.builder(SELECT_LABEL, btn -> this.select())
-				.dimensions(centerX - 102, this.height - 27, PAIRED_BUTTON_WIDTH, BUTTON_HEIGHT)
-				.build());
-		this.addDrawableChild(ButtonWidget.builder(ScreenTexts.CANCEL, btn -> this.close())
+		this.selectButton = this.addDrawableChild(new DisabledTooltipButton(
+				centerX - 102, this.height - 27, PAIRED_BUTTON_WIDTH, BUTTON_HEIGHT,
+				SELECT_LABEL, btn -> this.select(), SELECT_DISABLED_TOOLTIP));
+		this.addDrawableChild(ButtonWidget.builder(ScreenTexts.BACK, btn -> this.close())
 				.dimensions(centerX + 4, this.height - 27, PAIRED_BUTTON_WIDTH, BUTTON_HEIGHT)
 				.build());
 
@@ -117,18 +121,17 @@ public class ApaceLibraryScreen extends Screen {
 	}
 
 	private void openFolder() {
-		Path dir = ApaceLibrary.getDir();
 		try {
 			if (Desktop.isDesktopSupported()) {
-				Desktop.getDesktop().browse(dir.toUri());
+				Desktop.getDesktop().browse(this.libraryDir.toUri());
 			} else {
-				ApaceCreatorModClient.LOGGER.info("Desktop API unavailable; buildplate library at {}", dir);
-				this.openFolderError = Text.literal("Cannot open folders on this system. The library folder is:");
+				ApaceCreatorModClient.LOGGER.info("Desktop API unavailable; buildplate library at {}", this.libraryDir);
+				this.openFolderError = Text.literal("Cannot open folders on this system — the library folder is:");
 				this.refreshOpenFolderButton();
 			}
 		} catch (Throwable t) {
 			ApaceCreatorModClient.LOGGER.warn("Could not open the buildplate library folder", t);
-			this.openFolderError = Text.literal("Could not open the folder (see the log).");
+			this.openFolderError = Text.literal("Could not open the folder (see the log):");
 			this.refreshOpenFolderButton();
 		}
 	}
@@ -143,18 +146,25 @@ public class ApaceLibraryScreen extends Screen {
 	public void render(DrawContext context, int mouseX, int mouseY, float delta) {
 		this.renderBackground(context, mouseX, mouseY, delta);
 		int centerX = this.width / 2;
-		context.drawCenteredTextWithShadow(this.textRenderer, this.title, centerX, 18, TITLE_COLOR);
-		context.drawCenteredTextWithShadow(this.textRenderer, HELPER_TEXT, centerX, 32, HELPER_COLOR);
+		context.drawCenteredTextWithShadow(this.textRenderer, this.title, centerX, 14, TITLE_COLOR);
+		context.drawCenteredTextWithShadow(this.textRenderer, this.helperText(), centerX, 28, HELPER_COLOR);
 
 		boolean empty = this.list == null || this.list.isEmpty();
 		if (empty) {
 			context.drawCenteredTextWithShadow(this.textRenderer, EMPTY_TEXT, centerX, 90, HELPER_COLOR);
+			context.drawCenteredTextWithShadow(this.textRenderer,
+					Text.literal(this.libraryDir.toString()), centerX, 104, HELPER_COLOR);
 		}
 		if (this.openFolderError != null) {
 			context.drawCenteredTextWithShadow(this.textRenderer, this.openFolderError, centerX, this.height - 64,
 					INVALID_COLOR);
 		}
 		super.render(context, mouseX, mouseY, delta);
+	}
+
+	/** Header line: where the listed ZIPs live. */
+	private Text helperText() {
+		return Text.literal("Drop Apace buildplate .zip files into this folder: " + this.libraryDir);
 	}
 
 	@Override
@@ -167,7 +177,7 @@ public class ApaceLibraryScreen extends Screen {
 	private class PlateList extends AlwaysSelectedEntryListWidget<PlateList.Row> {
 		private PlateList() {
 			super(MinecraftClient.getInstance(), ApaceLibraryScreen.this.width,
-					ApaceLibraryScreen.this.height - 132, 52, 26);
+					ApaceLibraryScreen.this.height - 132, 48, 26);
 		}
 
 		void refreshEntries() {

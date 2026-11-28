@@ -24,8 +24,8 @@ import java.util.function.Consumer;
 /**
  * Adds the Apace controls to the World tab of the world creation screen — the
  * tab that also holds the world-type selector — right below the vanilla
- * options: a "Buildplate Size" cycling button (8 → 16 → 32) and a
- * "Load Buildplate…" button that opens the buildplate library.
+ * options: a "Plate Size" cycling button (8×8 Small → 16×16 Medium → 32×32
+ * Adventure) and a "Load Buildplate…" button that opens the buildplate library.
  *
  * <p>Both buttons are only visible while the Buildplate world type is selected;
  * when hidden their grid rows collapse to zero net height via negative margins
@@ -40,9 +40,9 @@ public abstract class CreateWorldScreenWorldTabMixin extends GridScreenTab {
 	@Unique
 	private static final int[] APACE_SIZES = {8, 16, 32};
 	@Unique
-	private static final int APACE_DEFAULT_SIZE = 32;
+	private static final int APACE_DEFAULT_SIZE = 16;
 	@Unique
-	private static final Text APACE_SIZE_LABEL = Text.literal("Buildplate Size");
+	private static final Text APACE_SIZE_LABEL = Text.literal("Plate Size");
 	@Unique
 	private static final Text APACE_LOAD_LABEL = Text.literal("Load Buildplate…");
 
@@ -197,13 +197,14 @@ public abstract class CreateWorldScreenWorldTabMixin extends GridScreenTab {
 		private ApaceSizeLabels() {
 		}
 
+		/** Rendered by the cycling button as "Plate Size: 16×16 · Medium". */
 		private static Text label(int size) {
 			String name = switch (size) {
 				case 8 -> "Small";
 				case 16 -> "Medium";
 				default -> "Adventure";
 			};
-			return Text.literal(size + "×" + size + " " + name);
+			return Text.literal(size + "×" + size + " · " + name);
 		}
 	}
 }
