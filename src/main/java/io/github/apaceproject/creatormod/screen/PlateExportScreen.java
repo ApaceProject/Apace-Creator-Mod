@@ -1,0 +1,357 @@
+package io.github.apaceproject.creatormod.screen;
+
+import io.github.apaceproject.creatormod.ApaceCreatorModClient;
+import io.github.apaceproject.creatormod.ApaceState;
+import io.github.apaceproject.creatormod.util.BuildplateExporter;
+import java.awt.Desktop;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import net.minecraft.client.font.TextRenderer;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.CheckboxWidget;
+import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.screen.ScreenTexts;
+import net.minecraft.text.Text;
+import net.minecraft.util.Util;
+import net.minecraft.util.WorldSavePath;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Buildplate export screen: reviews the configured plate, tweaks the metadata
+ * offset and night flag, then writes the Apace buildplate ZIP.
+ *
+ * <p>The export sequence runs {@code server.saveAll(false, true, false)} on the
+ * server thread (so all chunks are flushed to disk) and then performs the
+ * heavy region file copying on a worker thread, keeping this screen responsive.
+ */
+public class PlateExportScreen extends Screen {
+	private static final Text OFFSET_LABEL = Text.literal("Ground Y offset:");
+	private static final Text NIGHT_LABEL = Text.literal("Night buildplate");
+	private static final Text EXPORT_LABEL = Text.literal("Export now");
+	private static final Text EXPORTING_LABEL = Text.literal("Exporting…");
+	private static final Text SAVING_STATUS = Text.literal("Saving world…");
+	private static final Text EXPORTING_STATUS = Text.literal("Exporting buildplate…");
+	private static final Text OFFSET_ERROR = Text.literal("Offset must be a number between 0 and 200.");
+	private static final Text WARNING_HEADING = Text.literal("Warning — blocks not supported by Minecraft Earth:");
+	private static final Text WARNING_HELPER = Text.literal(
+			"These blocks will not appear in Minecraft Earth (client shows air).");
+	private static final Text OPEN_FOLDER_LABEL = Text.literal("Open folder");
+
+	private static final int MAX_WARNING_ENTRIES = 12;
+	private static final int WARNING_LINE_PITCH = 10;
+	private static final int OFFSET_FIELD_WIDTH = 50;
+	private static final int BUTTON_HEIGHT = ButtonWidget.DEFAULT_HEIGHT;
+	private static final int WIDE_BUTTON_WIDTH = 200;
+	private static final int PAIRED_BUTTON_WIDTH = 98;
+	private static final int OFFSET_MIN = ApaceState.MIN_OFFSET;
+	private static final int OFFSET_MAX = ApaceState.MAX_OFFSET;
+
+	// Plain ARGB colors: DrawContext text calls take the color as a parameter.
+	private static final int TITLE_COLOR = 0xFFFFFF;
+	private static final int TEXT_COLOR = 0xE0E0E0;
+	private static final int HELPER_COLOR = 0xAAAAAA;
+	private static final int WARNING_COLOR = 0xFFAA00;
+	private static final int SUCCESS_COLOR = 0x55FF55;
+	private static final int ERROR_COLOR = 0xFF5555;
+
+	private final Screen parent;
+	private final MinecraftServer server;
+	private final ApaceState.Snapshot state;
+	/** World folder name, used for the target file name preview. */
+	private final String worldName;
+
+	private int exportOffset;
+	private boolean offsetValid = true;
+	private boolean night;
+	private boolean exporting;
+	@Nullable
+	private Text status;
+	private int statusColor = HELPER_COLOR;
+	@Nullable
+	private Path exportedZip;
+	private Map<String, Integer> unsupportedBlocks = new TreeMap<>();
+
+	@Nullable
+	private TextFieldWidget offsetField;
+	@Nullable
+	private CheckboxWidget nightCheckbox;
+	@Nullable
+	private ButtonWidget exportButton;
+	@Nullable
+	private ButtonWidget openFolderButton;
+
+	public PlateExportScreen(Screen parent, MinecraftServer server, ApaceState.Snapshot state) {
+		super(Text.literal("Export Buildplate"));
+		this.parent = parent;
+		this.server = server;
+		this.state = state;
+		this.exportOffset = state.offset();
+		this.night = state.night();
+		this.worldName = server.getSavePath(WorldSavePath.ROOT).toAbsolutePath().normalize()
+				.getFileName().toString();
+	}
+
+	@Override
+	protected void init() {
+		int centerX = this.width / 2;
+
+		// Read-only plate summary with an editable ground offset next to it.
+		int labelWidth = this.textRenderer.getWidth(OFFSET_LABEL);
+		int rowX = centerX - (labelWidth + 8 + OFFSET_FIELD_WIDTH) / 2;
+		this.offsetField = new TextFieldWidget(this.textRenderer, rowX + labelWidth + 8,
+				this.offsetRowY(), OFFSET_FIELD_WIDTH, BUTTON_HEIGHT, OFFSET_LABEL);
+		this.offsetField.setMaxLength(4);
+		this.offsetField.setText(String.valueOf(this.exportOffset));
+		this.offsetField.setChangedListener(this::onOffsetChanged);
+		this.offsetField.active = !this.exporting;
+		this.addDrawableChild(this.offsetField);
+
+		TextRenderer textRenderer = this.textRenderer;
+		int boxSize = textRenderer.fontHeight + 8;
+		int nightCheckboxX = centerX - (boxSize + 4 + textRenderer.getWidth(NIGHT_LABEL)) / 2;
+		CheckboxWidget checkbox = CheckboxWidget.builder(NIGHT_LABEL, textRenderer)
+				.pos(nightCheckboxX, this.nightCheckboxY())
+				.checked(this.night)
+				.callback((checkboxWidget, checked) -> this.night = checked)
+				.build();
+		checkbox.active = !this.exporting;
+		this.nightCheckbox = this.addDrawableChild(checkbox);
+
+		this.exportButton = this.addDrawableChild(ButtonWidget.builder(EXPORT_LABEL, btn -> this.export())
+				.dimensions(centerX - WIDE_BUTTON_WIDTH / 2, this.exportButtonY(), WIDE_BUTTON_WIDTH, BUTTON_HEIGHT)
+				.build());
+		if (this.exporting) {
+			this.exportButton.setMessage(EXPORTING_LABEL);
+			this.exportButton.active = false;
+		} else {
+			this.exportButton.active = this.offsetValid;
+		}
+
+		if (this.exportedZip != null) {
+			// After a successful export the bottom row splits into folder + back.
+			this.openFolderButton = this.addDrawableChild(ButtonWidget.builder(OPEN_FOLDER_LABEL, btn -> this.openFolder())
+					.dimensions(centerX - 102, this.height - 27, PAIRED_BUTTON_WIDTH, BUTTON_HEIGHT)
+					.build());
+			this.addDrawableChild(ButtonWidget.builder(ScreenTexts.BACK, btn -> this.close())
+					.dimensions(centerX + 4, this.height - 27, PAIRED_BUTTON_WIDTH, BUTTON_HEIGHT)
+					.build());
+		} else {
+			this.addDrawableChild(ButtonWidget.builder(ScreenTexts.BACK, btn -> this.close())
+					.dimensions(centerX - WIDE_BUTTON_WIDTH / 2, this.height - 27, WIDE_BUTTON_WIDTH, BUTTON_HEIGHT)
+					.build());
+		}
+	}
+
+	private void onOffsetChanged(String text) {
+		String trimmed = text.trim();
+		boolean valid = false;
+		int value = this.exportOffset;
+		if (!trimmed.isEmpty()) {
+			try {
+				value = Integer.parseInt(trimmed);
+				valid = value >= OFFSET_MIN && value <= OFFSET_MAX;
+			} catch (NumberFormatException ignored) {
+				// Non-numeric input keeps the button disabled.
+			}
+		}
+		this.exportOffset = value;
+		this.offsetValid = valid;
+		if (this.exportButton != null && !this.exporting) {
+			this.exportButton.active = valid;
+		}
+	}
+
+	/** Full export sequence: save+flush on the server thread, copy on a worker thread. */
+	private void export() {
+		if (this.exporting || !this.offsetValid) {
+			return;
+		}
+		final int size = this.state.size();
+		final int offset = this.exportOffset;
+		final boolean night = this.night;
+
+		this.exporting = true;
+		if (this.exportButton != null) {
+			this.exportButton.setMessage(EXPORTING_LABEL);
+			this.exportButton.active = false;
+		}
+		if (this.offsetField != null) {
+			this.offsetField.active = false;
+		}
+		if (this.nightCheckbox != null) {
+			this.nightCheckbox.active = false;
+		}
+		this.setStatus(SAVING_STATUS, HELPER_COLOR);
+
+		this.server.execute(() -> {
+			try {
+				// Flush all chunks to disk so the region files are a consistent
+				// snapshot before they are copied.
+				this.server.saveAll(false, true, false);
+			} catch (Exception e) {
+				ApaceCreatorModClient.LOGGER.error("World save before buildplate export failed", e);
+				this.executor.execute(() -> this.onExportFailed(e.toString()));
+				return;
+			}
+			Util.getMainWorkerExecutor().execute(() -> {
+				try {
+					BuildplateExporter.Result result = BuildplateExporter.export(this.server, size, offset, night);
+					this.executor.execute(() -> this.onExportSucceeded(result));
+				} catch (Exception e) {
+					ApaceCreatorModClient.LOGGER.error("Buildplate export failed", e);
+					this.executor.execute(() -> this.onExportFailed(e.toString()));
+				}
+			});
+		});
+	}
+
+	private void onExportSucceeded(BuildplateExporter.Result result) {
+		this.exporting = false;
+		this.exportedZip = result.zipFile();
+		this.unsupportedBlocks = result.unsupportedBlocks();
+		this.setStatus(Text.literal("Exported: " + result.zipFile()), SUCCESS_COLOR);
+		this.clearAndInit(); // Reveals the "Open folder" button and the warnings.
+	}
+
+	private void onExportFailed(String error) {
+		this.exporting = false;
+		this.setStatus(Text.literal("Export failed: " + error), ERROR_COLOR);
+		this.clearAndInit(); // Re-enables the inputs.
+	}
+
+	private void setStatus(Text status, int color) {
+		this.status = status;
+		this.statusColor = color;
+	}
+
+	private void openFolder() {
+		Path zip = this.exportedZip;
+		if (zip == null) {
+			return;
+		}
+		try {
+			if (Desktop.isDesktopSupported()) {
+				Desktop.getDesktop().browse(zip.getParent().toUri());
+			} else {
+				ApaceCreatorModClient.LOGGER.info("Desktop API unavailable; buildplate saved at {}", zip);
+				if (this.openFolderButton != null) {
+					this.openFolderButton.visible = false;
+				}
+			}
+		} catch (Throwable t) {
+			ApaceCreatorModClient.LOGGER.warn("Could not open the output folder", t);
+			if (this.openFolderButton != null) {
+				this.openFolderButton.visible = false;
+			}
+		}
+	}
+
+	@Override
+	public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+		this.renderBackground(context, mouseX, mouseY, delta);
+		int centerX = this.width / 2;
+		context.drawCenteredTextWithShadow(this.textRenderer, this.title, centerX, this.titleY(), TITLE_COLOR);
+		context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("Plate: " + this.state.size() + "×"
+				+ this.state.size() + " (ground surface Y=" + this.state.offset() + ")"),
+				centerX, this.summaryY(), TEXT_COLOR);
+
+		// Label left of the offset field, vertically centered against it.
+		int labelWidth = this.textRenderer.getWidth(OFFSET_LABEL);
+		int rowX = centerX - (labelWidth + 8 + OFFSET_FIELD_WIDTH) / 2;
+		context.drawTextWithShadow(this.textRenderer, OFFSET_LABEL, rowX, this.offsetRowY() + 6, TEXT_COLOR);
+
+		String fileName = BuildplateExporter.targetFileName(this.worldName, this.state.size());
+		context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("→ " + fileName),
+				centerX, this.fileNameY(), HELPER_COLOR);
+
+		if (!this.offsetValid && !this.exporting) {
+			context.drawCenteredTextWithShadow(this.textRenderer, OFFSET_ERROR,
+					centerX, this.offsetRowY() + BUTTON_HEIGHT + 3, ERROR_COLOR);
+		}
+
+		if (this.status != null) {
+			context.drawCenteredTextWithShadow(this.textRenderer, this.status, centerX, this.statusY(), this.statusColor);
+		}
+
+		this.renderWarnings(context, centerX, this.warningsY());
+		super.render(context, mouseX, mouseY, delta);
+	}
+
+	private void renderWarnings(DrawContext context, int centerX, int startY) {
+		if (this.unsupportedBlocks.isEmpty()) {
+			return;
+		}
+		int y = startY;
+		context.drawCenteredTextWithShadow(this.textRenderer, WARNING_HEADING, centerX, y, WARNING_COLOR);
+		y += WARNING_LINE_PITCH;
+
+		int bottomLimit = this.height - 34;
+		int maxEntries = Math.max(0,
+				Math.min(MAX_WARNING_ENTRIES, (bottomLimit - y) / WARNING_LINE_PITCH - 1));
+		List<Map.Entry<String, Integer>> entries = new ArrayList<>(this.unsupportedBlocks.entrySet());
+		int shown = 0;
+		int x = centerX - 130;
+		for (Map.Entry<String, Integer> entry : entries) {
+			if (shown >= maxEntries) {
+				break;
+			}
+			context.drawTextWithShadow(this.textRenderer,
+					Text.literal("  " + entry.getKey() + " × " + entry.getValue()), x, y, WARNING_COLOR);
+			shown++;
+			y += WARNING_LINE_PITCH;
+		}
+		int hidden = entries.size() - shown;
+		if (hidden > 0) {
+			context.drawTextWithShadow(this.textRenderer,
+					Text.literal("  …and " + hidden + " more"), x, y, WARNING_COLOR);
+			y += WARNING_LINE_PITCH;
+		}
+		context.drawCenteredTextWithShadow(this.textRenderer, WARNING_HELPER,
+				centerX, Math.max(y, Math.min(startY, bottomLimit - WARNING_LINE_PITCH)), HELPER_COLOR);
+	}
+
+	private int titleY() {
+		return Math.max(16, this.height / 4 - 12);
+	}
+
+	private int summaryY() {
+		return this.titleY() + 14;
+	}
+
+	private int offsetRowY() {
+		return this.summaryY() + 20;
+	}
+
+	private int nightCheckboxY() {
+		return this.offsetRowY() + 26;
+	}
+
+	private int fileNameY() {
+		return this.nightCheckboxY() + 26;
+	}
+
+	private int exportButtonY() {
+		return this.fileNameY() + 12;
+	}
+
+	private int statusY() {
+		return this.exportButtonY() + 24;
+	}
+
+	private int warningsY() {
+		return this.statusY() + 12;
+	}
+
+	@Override
+	public void close() {
+		if (this.client != null) {
+			this.client.setScreen(this.parent);
+		}
+	}
+}

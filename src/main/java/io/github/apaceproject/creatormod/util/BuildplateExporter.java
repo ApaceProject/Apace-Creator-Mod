@@ -1,0 +1,316 @@
+package io.github.apaceproject.creatormod.util;
+
+import io.github.apaceproject.creatormod.ApaceCreatorModClient;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtList;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.WorldSavePath;
+import net.minecraft.util.math.ChunkPos;
+import net.minecraft.world.storage.RegionFile;
+
+/**
+ * Writes an Apace buildplate ZIP from the current singleplayer world.
+ *
+ * <p>Format contract (must match the Apace server importer):
+ * <ul>
+ *   <li>Exactly eight Anvil region files: {@code region/r.-1.-1.mca},
+ *       {@code region/r.-1.0.mca}, {@code region/r.0.-1.mca}, {@code region/r.0.0.mca}
+ *       and the same four under {@code entities/} — those are the region files
+ *       covering chunks -1..0 on both axes, which is where every plate size
+ *       (8/16/32) lives.</li>
+ *   <li>A root {@code buildplate_metadata.json}:
+ *       {@code {"version":1,"size":<8|16|32>,"offset":<int>,"night":<bool>}}.</li>
+ *   <li>The plate is centered on (0,0) and spans {@code -size/2 .. size/2-1}
+ *       in x and z; the ground surface sits at Y = offset.</li>
+ * </ul>
+ *
+ * <p>Chunk copying happens on plain {@link RegionFile} handles <em>after</em>
+ * the caller forced a save+flush on the server thread, so the files on disk are
+ * a consistent snapshot. The heavy file work runs on a worker thread; only the
+ * preceding {@code server.saveAll(...)} must touch the server thread.
+ */
+public final class BuildplateExporter {
+	/** Chunks per region file side (Anvil: 32x32 chunks per .mca). */
+	private static final int REGION_CHUNKS = 32;
+	/** Block ids per palette entry to bits, minimum 4 (Anvil block palette rule). */
+	private static final int MIN_PALETTE_BITS = 4;
+	/** Blocks in one 16x16x16 chunk section. */
+	private static final int SECTION_VOLUME = 16 * 16 * 16;
+	/** A fresh Anvil region file is an 8 KiB zeroed offset+timestamp header. */
+	private static final int EMPTY_REGION_FILE_BYTES = 8192;
+	private static final String AIR_ID = "minecraft:air";
+	private static final String OUTPUT_DIR_NAME = "Apace-Creator";
+	private static final int MAX_FILE_NAME_LENGTH = 60;
+
+	private BuildplateExporter() {
+	}
+
+	/**
+	 * @param size   plate edge length (8, 16 or 32), from the world's {@link io.github.apaceproject.creatormod.ApaceState}
+	 * @param offset ground surface Y written into the metadata
+	 * @param night  whether the buildplate plays at night
+	 */
+	public static Result export(MinecraftServer server, int size, int offset, boolean night) throws IOException {
+		Path worldRoot = server.getSavePath(WorldSavePath.ROOT).toAbsolutePath().normalize();
+		String worldName = sanitizeFileName(worldRoot.getFileName().toString());
+
+		Path outputDir = FabricLoader.getInstance().getGameDir().resolve(OUTPUT_DIR_NAME);
+		Files.createDirectories(outputDir);
+		Path zipPath = outputDir.resolve(worldName + "_" + size + ".zip");
+
+		// Which chunks intersect the plate bounds, grouped by their region file.
+		// For all plate sizes this resolves to the chunks (-1..0)x(-1..0), i.e.
+		// exactly one relevant chunk per region file.
+		Map<Long, List<ChunkPos>> chunksPerRegion = collectChunksPerRegion(size);
+
+		Set<String> supported = SupportedBlocks.get();
+		// Sorted for a stable warning list.
+		Map<String, Integer> unsupportedBlocks = new TreeMap<>();
+
+		Path tempDir = Files.createTempDirectory("apace-buildplate");
+		try {
+			Path regionDir = tempDir.resolve("region");
+			Path entitiesDir = tempDir.resolve("entities");
+			for (Map.Entry<Long, List<ChunkPos>> entry : chunksPerRegion.entrySet()) {
+				long regionKey = entry.getKey();
+				int regionX = (int) (regionKey >> 32);
+				int regionZ = (int) (regionKey & 0xFFFFFFFFL);
+				copyRegion(worldRoot.resolve("region"), regionDir, regionX, regionZ, entry.getValue(), true,
+						unsupportedBlocks, supported);
+				copyRegion(worldRoot.resolve("entities"), entitiesDir, regionX, regionZ, entry.getValue(), false,
+						unsupportedBlocks, supported);
+			}
+			writeZip(tempDir, zipPath, size, offset, night);
+		} finally {
+			deleteRecursively(tempDir);
+		}
+
+		ApaceCreatorModClient.LOGGER.info("Exported buildplate {} (size {}, offset {}, night {})",
+				zipPath, size, offset, night);
+		return new Result(zipPath, unsupportedBlocks);
+	}
+
+	public record Result(Path zipFile, Map<String, Integer> unsupportedBlocks) {
+	}
+
+	/**
+	 * Groups the chunks whose block column range intersects the plate bounds
+	 * {@code [-size/2, size/2-1]} by the region file holding them
+	 * ({@code region = chunk >> 5}).
+	 */
+	private static Map<Long, List<ChunkPos>> collectChunksPerRegion(int size) {
+		int minChunkX = (-size / 2) >> 4;
+		int maxChunkX = (size / 2 - 1) >> 4;
+		int minChunkZ = (-size / 2) >> 4;
+		int maxChunkZ = (size / 2 - 1) >> 4;
+		Map<Long, List<ChunkPos>> chunksPerRegion = new LinkedHashMap<>();
+		for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+			for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+				// Key by packed long: region coordinates.
+				long regionKey = packRegion(chunkX >> 5, chunkZ >> 5);
+				chunksPerRegion.computeIfAbsent(regionKey, key -> new ArrayList<>()).add(new ChunkPos(chunkX, chunkZ));
+			}
+		}
+		return chunksPerRegion;
+	}
+
+	private static long packRegion(int regionX, int regionZ) {
+		return ((long) regionX << 32) | (regionZ & 0xFFFFFFFFL);
+	}
+
+	/**
+	 * Copies the given chunks from one source region file into a fresh
+	 * destination region file under {@code destDir}. Chunks missing in the
+	 * source are simply left out. If the whole source file is missing (fresh
+	 * worlds may not have generated an {@code entities} file yet), a valid
+	 * empty region file (8 KiB zeroed header) is written instead so the ZIP
+	 * always contains all eight entries.
+	 */
+	private static void copyRegion(Path sourceDir, Path destDir, int regionX, int regionZ, List<ChunkPos> chunks,
+			boolean scanBlocks, Map<String, Integer> unsupportedBlocks, Set<String> supportedBlocks) throws IOException {
+		Files.createDirectories(destDir);
+		String fileName = "r." + regionX + "." + regionZ + ".mca";
+		Path sourceFile = sourceDir.resolve(fileName);
+		Path destFile = destDir.resolve(fileName);
+
+		if (!Files.exists(sourceFile)) {
+			Files.write(destFile, new byte[EMPTY_REGION_FILE_BYTES]);
+			return;
+		}
+
+		try (RegionFile source = new RegionFile(sourceFile, sourceDir, false);
+				RegionFile dest = new RegionFile(destFile, destDir, false)) {
+			for (ChunkPos chunk : chunks) {
+				// Returns null when the chunk has no data in this region file.
+				try (DataInputStream in = source.getChunkInputStream(chunk)) {
+					if (in == null) {
+						continue;
+					}
+					// The stream yields plain (already decompressed) chunk NBT.
+					NbtCompound chunkNbt = NbtIo.readCompound(in);
+					if (scanBlocks) {
+						scanChunkForUnsupportedBlocks(chunkNbt, unsupportedBlocks, supportedBlocks);
+					}
+					try (DataOutputStream out = dest.getChunkOutputStream(chunk)) {
+						NbtIo.writeCompound(chunkNbt, out);
+					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * Collects Minecraft Earth-unsupported block ids (with occurrence counts)
+	 * from a chunk's section palettes. Only palette ids are compared with the
+	 * supported set; the packed {@code data} long array is decoded with the
+	 * standard Anvil bit layout to get real per-block counts.
+	 */
+	private static void scanChunkForUnsupportedBlocks(NbtCompound chunkNbt, Map<String, Integer> unsupportedBlocks,
+			Set<String> supportedBlocks) {
+		NbtList sections = chunkNbt.getList("sections", NbtElement.COMPOUND_TYPE);
+		for (int sectionIndex = 0; sectionIndex < sections.size(); sectionIndex++) {
+			NbtCompound section = sections.getCompound(sectionIndex);
+			if (!section.contains("block_states")) {
+				continue; // Fully empty (air) section.
+			}
+			NbtCompound blockStates = section.getCompound("block_states");
+			NbtList palette = blockStates.getList("palette", NbtElement.COMPOUND_TYPE);
+			int paletteSize = palette.size();
+			if (paletteSize == 0) {
+				continue;
+			}
+
+			String[] ids = new String[paletteSize];
+			boolean hasUnsupported = false;
+			for (int i = 0; i < paletteSize; i++) {
+				// Palette "Name" is the plain block id; state properties live in "Properties".
+				ids[i] = stripStateSuffix(palette.getCompound(i).getString("Name"));
+				if (!AIR_ID.equals(ids[i]) && !supportedBlocks.contains(ids[i])) {
+					hasUnsupported = true;
+				}
+			}
+			if (!hasUnsupported) {
+				continue;
+			}
+
+			// A section whose palette has a single entry stores no data array;
+			// every one of its blocks is palette entry 0.
+			if (paletteSize == 1 || !blockStates.contains("data")) {
+				countUnsupported(unsupportedBlocks, supportedBlocks, ids[0], SECTION_VOLUME);
+				continue;
+			}
+
+			long[] data = blockStates.getLongArray("data");
+			int bits = Math.max(MIN_PALETTE_BITS, 32 - Integer.numberOfLeadingZeros(paletteSize - 1));
+			int valuesPerLong = 64 / bits;
+			long mask = (1L << bits) - 1;
+			for (int i = 0; i < SECTION_VOLUME; i++) {
+				int longIndex = i / valuesPerLong;
+				if (longIndex >= data.length) {
+					break; // Defensive: truncated data array.
+				}
+				int paletteId = (int) ((data[longIndex] >>> ((i % valuesPerLong) * bits)) & mask);
+				if (paletteId >= paletteSize) {
+					continue; // Defensive: out-of-range index.
+				}
+				countUnsupported(unsupportedBlocks, supportedBlocks, ids[paletteId], 1);
+			}
+		}
+	}
+
+	private static void countUnsupported(Map<String, Integer> unsupportedBlocks, Set<String> supportedBlocks,
+			String id, int count) {
+		if (!AIR_ID.equals(id) && !supportedBlocks.contains(id)) {
+			unsupportedBlocks.merge(id, count, Integer::sum);
+		}
+	}
+
+	/** Palette names are plain ids, but strip a "[...]" state suffix just in case. */
+	private static String stripStateSuffix(String id) {
+		int bracket = id.indexOf('[');
+		return bracket < 0 ? id : id.substring(0, bracket);
+	}
+
+	/** Packs the prepared region files plus the metadata JSON into the final ZIP. */
+	private static void writeZip(Path tempDir, Path zipPath, int size, int offset, boolean night) throws IOException {
+		Path regionDir = tempDir.resolve("region");
+		Path entitiesDir = tempDir.resolve("entities");
+		try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(zipPath), StandardCharsets.UTF_8)) {
+			int[] regions = {-1, 0};
+			for (int regionX : regions) {
+				for (int regionZ : regions) {
+					String fileName = "r." + regionX + "." + regionZ + ".mca";
+					putFile(zip, regionDir.resolve(fileName), "region/" + fileName);
+					putFile(zip, entitiesDir.resolve(fileName), "entities/" + fileName);
+				}
+			}
+			zip.putNextEntry(new ZipEntry("buildplate_metadata.json"));
+			zip.write(metadataJson(size, offset, night).getBytes(StandardCharsets.UTF_8));
+			zip.closeEntry();
+		}
+	}
+
+	private static void putFile(ZipOutputStream zip, Path file, String entryName) throws IOException {
+		if (!Files.exists(file)) {
+			throw new IllegalStateException("Expected prepared region file is missing: " + file);
+		}
+		zip.putNextEntry(new ZipEntry(entryName));
+		try (InputStream in = Files.newInputStream(file)) {
+			in.transferTo(zip);
+		}
+		zip.closeEntry();
+	}
+
+	/** Compact, key order as consumed by the Apace server: version, size, offset, night. */
+	private static String metadataJson(int size, int offset, boolean night) {
+		return "{\"version\":1,\"size\":" + size + ",\"offset\":" + offset + ",\"night\":" + night + "}";
+	}
+
+	public static String targetFileName(String worldName, int size) {
+		return sanitizeFileName(worldName) + "_" + size + ".zip";
+	}
+
+	private static String sanitizeFileName(String name) {
+		String sanitized = name.replaceAll("[^A-Za-z0-9-_]", "_");
+		if (sanitized.length() > MAX_FILE_NAME_LENGTH) {
+			sanitized = sanitized.substring(0, MAX_FILE_NAME_LENGTH);
+		}
+		return sanitized;
+	}
+
+	private static void deleteRecursively(Path dir) {
+		try {
+			Files.walk(dir)
+					.sorted(Comparator.reverseOrder())
+					.forEach(path -> {
+						try {
+							Files.delete(path);
+						} catch (IOException e) {
+							ApaceCreatorModClient.LOGGER.warn("Could not delete temp file {}", path, e);
+						}
+					});
+		} catch (IOException e) {
+			ApaceCreatorModClient.LOGGER.warn("Could not clean up temp dir {}", dir, e);
+		}
+	}
+}
