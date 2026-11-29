@@ -286,12 +286,11 @@ public class PlateExportScreen extends Screen {
 			context.drawCenteredTextWithShadow(this.textRenderer, this.status, centerX, this.statusY(), this.statusColor);
 		}
 		if (this.exportedZip != null) {
-			// Result block: the full path to the produced file. Trimmed from the
-			// front on narrow screens so the file name stays visible.
-			String path = this.exportedZip.toAbsolutePath().normalize().toString();
-			String fitted = this.textRenderer.trimToWidth(path, this.width - 20, true);
-			context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(fitted),
-					centerX, this.statusY() + 10, HELPER_COLOR);
+			// Result block: only the file name — no absolute paths in the UI.
+			// The "Open folder" button below reveals the real location.
+			String resultName = this.exportedZip.getFileName().toString();
+			context.drawCenteredTextWithShadow(this.textRenderer,
+					Text.literal("Saved as " + resultName), centerX, this.statusY() + 10, HELPER_COLOR);
 		}
 
 		this.renderWarnings(context, centerX, this.warningsY());

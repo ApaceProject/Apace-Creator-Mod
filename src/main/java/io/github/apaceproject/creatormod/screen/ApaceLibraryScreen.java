@@ -13,6 +13,7 @@ import net.minecraft.client.gui.widget.AlwaysSelectedEntryListWidget;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.screen.ScreenTexts;
 import net.minecraft.text.Text;
+import net.minecraft.util.Util;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -126,12 +127,14 @@ public class ApaceLibraryScreen extends Screen {
 				Desktop.getDesktop().browse(this.libraryDir.toUri());
 			} else {
 				ApaceCreatorModClient.LOGGER.info("Desktop API unavailable; buildplate library at {}", this.libraryDir);
-				this.openFolderError = Text.literal("Cannot open folders on this system — the library folder is:");
+				this.openFolderError = Text.literal("Cannot open folders on this system — the library lives in "
+						+ ApaceLibrary.DISPLAY_PATH + ".");
 				this.refreshOpenFolderButton();
 			}
 		} catch (Throwable t) {
 			ApaceCreatorModClient.LOGGER.warn("Could not open the buildplate library folder", t);
-			this.openFolderError = Text.literal("Could not open the folder (see the log):");
+			this.openFolderError = Text.literal("Could not open the folder (see the log) — it lives in "
+					+ ApaceLibrary.DISPLAY_PATH + ".");
 			this.refreshOpenFolderButton();
 		}
 	}
@@ -152,8 +155,10 @@ public class ApaceLibraryScreen extends Screen {
 		boolean empty = this.list == null || this.list.isEmpty();
 		if (empty) {
 			context.drawCenteredTextWithShadow(this.textRenderer, EMPTY_TEXT, centerX, 90, HELPER_COLOR);
+			// Short relative hint only — absolute paths never go on screen; the
+			// "Open folder" button below reveals the real location.
 			context.drawCenteredTextWithShadow(this.textRenderer,
-					Text.literal(this.libraryDir.toString()), centerX, 104, HELPER_COLOR);
+					Text.literal(ApaceLibrary.DISPLAY_PATH), centerX, 104, HELPER_COLOR);
 		}
 		if (this.openFolderError != null) {
 			context.drawCenteredTextWithShadow(this.textRenderer, this.openFolderError, centerX, this.height - 64,
@@ -162,9 +167,9 @@ public class ApaceLibraryScreen extends Screen {
 		super.render(context, mouseX, mouseY, delta);
 	}
 
-	/** Header line: where the listed ZIPs live. */
+	/** Header line: where the listed ZIPs live (short relative hint, no absolute path). */
 	private Text helperText() {
-		return Text.literal("Drop Apace buildplate .zip files into this folder: " + this.libraryDir);
+		return Text.literal("Drop Apace buildplate .zip or .buildplate files into " + ApaceLibrary.DISPLAY_PATH);
 	}
 
 	@Override
@@ -207,6 +212,9 @@ public class ApaceLibraryScreen extends Screen {
 		}
 
 		private final class Row extends AlwaysSelectedEntryListWidget.Entry<PlateList.Row> {
+			/** Time of the last click, for the double-click-to-pick behavior. */
+			private long lastClickTime;
+
 			@Nullable
 			private final ApaceLibrary.Entry entry;
 
@@ -224,6 +232,27 @@ public class ApaceLibraryScreen extends Screen {
 					return NONE_LABEL;
 				}
 				return Text.literal(this.entry.plateName() + ": " + this.entry.summary());
+			}
+
+			/**
+			 * Mouse selection with the vanilla world-list feel: the first click
+			 * selects the row (same state the keyboard navigation drives), a
+			 * second click within 250 ms picks it directly. Keyboard navigation
+			 * keeps working unchanged — it shares the same selection state and
+			 * the Select button.
+			 */
+			@Override
+			public boolean mouseClicked(double mouseX, double mouseY, int button) {
+				if (button != 0) {
+					return false;
+				}
+				PlateList.this.setSelected(this);
+				if (Util.getMeasuringTimeMs() - this.lastClickTime < 250L && this.selectable()) {
+					ApaceLibraryScreen.this.select();
+					return true;
+				}
+				this.lastClickTime = Util.getMeasuringTimeMs();
+				return true;
 			}
 
 			@Override

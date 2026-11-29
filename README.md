@@ -29,8 +29,8 @@ The easiest and fastest way to build Minecraft Earth™ buildplates — a client
 
 ## What it does
 
-* **Buildplate world type** — the world creation screen opens with the **Buildplate** world type preselected. A **Plate Size** button picks the plate: 8×8 Small, 16×16 Medium or 32×32 Adventure. Creating the world builds exactly that plate — a bedrock floor, dirt and stone, grass on top, centered on (0, 0), with a world border exactly on the plate bounds, spawn on the plate, a clear morning sky and a one-line chat hint on how to export.
-* **Import existing buildplates** — drop Apace buildplate ZIPs into `.minecraft/Apace-Creator/Buildplates/` and pick one on the world creation screen ("Load Buildplate…"). The world is created empty and the buildplate — blocks, chests with contents, block entities, mobs and other entities — is placed inside the plate bounds on first launch.
+* **Buildplate world type** — the world creation screen opens with the **Buildplate** world type preselected. A **Plate Size** button on the **Game** tab (right under **Allow Cheats**) picks the plate: 8×8 Small, 16×16 Medium or 32×32 Adventure. Creating the world builds exactly that plate — a bedrock floor, dirt and stone, grass on top, centered on (0, 0), with a world border exactly on the plate bounds, spawn on the plate, a clear morning sky and a one-line chat hint on how to export.
+* **Import existing buildplates** — drop Apace buildplate ZIPs into `.minecraft/Apace-Creator/Buildplates/` and pick one on the world creation screen (**Game** tab, "Load Buildplate…" under **Allow Cheats**). The world is created empty and the buildplate — blocks, chests with contents, block entities, mobs and other entities — is placed inside the plate bounds on first launch.
 * **Build with full vanilla tools** — the plate is an ordinary singleplayer world; everything placed inside the plate area becomes part of the buildplate, entities included. Your gamemode is never changed.
 * **One hub, everything Buildplate** — the pause menu (and the title screen) has an **Apace Buildplate** button: it shows the current plate status and leads to the export screen and the buildplate library.
 * **Export from the game menu** — the export screen shows a summary of your plate, lets you tweak the ground level and the night flag, and produces a ZIP in the Apace buildplate format, warning you about blocks Minecraft Earth cannot display.
@@ -54,9 +54,9 @@ No releases are published — builds are produced by GitHub Actions on every com
 
 ## How to use
 
-1. **Create** — on the title screen (or in-game) open **Apace Buildplate** → **New singleplayer world…**. On the world creation screen the **Buildplate** world type is preselected; pick a **Plate Size** (8×8 Small, 16×16 Medium, 32×32 Adventure) or press **Load Buildplate…** to import an existing buildplate instead, and click **Create New World**. The mod lays out the plate (or places the imported buildplate), sets the border, spawn, time and weather automatically, and greets you with one chat message.
+1. **Create** — on the title screen (or in-game) open **Apace Buildplate** → **New singleplayer world…**. On the world creation screen the **Buildplate** world type is preselected; on the **Game** tab, under **Allow Cheats**, pick a **Plate Size** (8×8 Small, 16×16 Medium, 32×32 Adventure) or press **Load Buildplate…** to import an existing buildplate instead, and click **Create New World**. The mod lays out the plate (or places the imported buildplate), sets the border, spawn, time and weather automatically, and greets you with one chat message.
 2. **Build** — treat it like any singleplayer world. Everything placed inside the border ends up in the buildplate.
-3. **Export** — open the game menu (Esc), choose **Apace Buildplate → Export Buildplate (.zip)**. Check the summary, adjust the ground level (Y) or the night flag if needed, and hit **Export Buildplate**. The mod writes an Apace buildplate ZIP (see [Buildplate format](#buildplate-format)) and shows you exactly where it landed.
+3. **Export** — open the game menu (Esc), choose **Apace Buildplate → Export Buildplate (.zip)**. Check the summary, adjust the ground level (Y) or the night flag if needed, and hit **Export Buildplate**. The mod writes an Apace buildplate ZIP (see [Buildplate format](#buildplate-format)), shows its file name and an **Open folder** button that reveals it.
 4. **Import** — in the Apace panel, go to **Admin → Import Buildplate** and upload the ZIP. It becomes a template players can pick.
 5. **Play in AR** — grab the buildplate in the Apace app and place it in the real world.
 
@@ -65,9 +65,10 @@ No releases are published — builds are produced by GitHub Actions on every com
 The library folder `.minecraft/Apace-Creator/Buildplates/` collects your buildplate ZIPs:
 
 * Open it from the world creation screen (**Load Buildplate…**) to pick a plate for a new world, or through the **Apace Buildplate** hub (**Open Buildplate library**) to browse what you have.
-* The library screen shows the folder path, every `*.zip` with its plate size, ground level and night flag (or the reason a file is not a valid buildplate), plus **Open folder**, **Refresh**, **Select** and **Back** buttons.
+* The library screen shows a short `.minecraft/Apace-Creator/Buildplates` hint, every `*.zip` with its plate size, ground level and night flag (or the reason a file is not a valid buildplate), plus **Open folder**, **Refresh**, **Select** and **Back** buttons.
 * The **Open folder** button reveals the folder in your file explorer.
 * Files without valid metadata or with missing region files cannot be selected.
+* Files ending in `.buildplate` are accepted as the same ZIP container — exports always come out as `.zip`, which is what the Apace panel imports.
 * Picking a plate on the world creation screen imports it into the new world on first launch — blocks, chests with their contents, block entities, mobs and other entities are placed inside the plate bounds.
 * Imported buildplates should come from the same Minecraft version (1.20.4).
 

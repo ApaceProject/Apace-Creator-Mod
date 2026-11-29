@@ -12,11 +12,13 @@ import java.util.List;
 import java.util.function.Function;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
+import net.minecraft.fluid.FluidState;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
 import net.minecraft.nbt.NbtIo;
@@ -46,6 +48,16 @@ import org.jetbrains.annotations.Nullable;
  * the live server world, only inside the plate bounds. Must run on the server
  * thread (typically the integrated server's first tick).
  *
+ * <p>The apply order mirrors vanilla structure placement
+ * ({@code StructureTemplate#place}): all blocks are written first with updates
+ * suppressed, then the block entities, then one deferred update pass re-derives
+ * connection properties (fences, stairs, trapdoors), re-validates the
+ * surroundings (supported plants, redstone) and schedules fluid ticks so water
+ * re-settles — entities go last. Writing everything in one pass with neighbor
+ * reactions would pop plants before their support exists and break fence
+ * connections; skipping the update pass would freeze flowing water and leave
+ * stale block connections.
+ *
  * <p>Note: the chunk NBT is copied as-is, so the ZIP should have been produced
  * by the same Minecraft version (1.20.4). Older ZIPs may contain state or
  * entity formats the current version cannot decode; unknown palette entries
@@ -61,6 +73,23 @@ public final class BuildplateImport {
 
 	private BuildplateImport() {
 	}
+
+	/**
+	 * Phase 1 placement flags: force the block into the chunk with no neighbor
+	 * reactions and no client re-render, so nothing pops mid-import (mirrors the
+	 * vanilla structure placement's {@code flags} write in
+	 * {@code StructureTemplate#place}, which also carries neither
+	 * {@link Block#NOTIFY_NEIGHBORS} nor {@link Block#NOTIFY_LISTENERS}).
+	 */
+	private static final int PLACE_FLAGS = Block.FORCE_STATE;
+	/**
+	 * Phase 2 re-set flags — vanilla's deferred update shape from
+	 * {@code StructureTemplate#place}: {@code flags & ~Block.NOTIFY_NEIGHBORS
+	 * | Block.FORCE_STATE} over a {@code flags} int that carries
+	 * {@link Block#NOTIFY_LISTENERS}. Neighbor updates are delivered explicitly
+	 * via {@code world.updateNeighbors} instead.
+	 */
+	private static final int UPDATE_FLAGS = Block.NOTIFY_LISTENERS | Block.FORCE_STATE;
 
 	public record Result(String plateName, int size, int offset, boolean night,
 			int blocksSet, int blockEntities, int entities) {
@@ -92,15 +121,34 @@ public final class BuildplateImport {
 
 		try {
 			// Every plate size (8/16/32) lives entirely in the chunks -1..0 on both axes.
+			List<BlockPos> changedPositions = new ArrayList<>();
+
+			// Phase 1: write ALL blocks with updates suppressed so nothing pops
+			// or disconnects while its neighbors are not placed yet.
 			for (int chunkX = -1; chunkX <= 0; chunkX++) {
 				for (int chunkZ = -1; chunkZ <= 0; chunkZ++) {
-					ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
-					blocksSet += applyChunkBlocks(world, tempDir.resolve("region"), chunkPos,
-							plateMin, plateMax);
-					blockEntities += applyChunkBlockEntities(world, tempDir.resolve("region"), chunkPos,
-							plateMin, plateMax);
-					entities += spawnChunkEntities(world, tempDir.resolve("entities"), chunkPos,
-							plateMin, plateMax);
+					blocksSet += applyChunkBlocks(world, tempDir.resolve("region"),
+							new ChunkPos(chunkX, chunkZ), plateMin, plateMax, changedPositions);
+				}
+			}
+
+			// Phase 2a: block entities, after every block is in place (vanilla
+			// structure placement also reads the NBT after the block write).
+			for (int chunkX = -1; chunkX <= 0; chunkX++) {
+				for (int chunkZ = -1; chunkZ <= 0; chunkZ++) {
+					blockEntities += applyChunkBlockEntities(world, tempDir.resolve("region"),
+							new ChunkPos(chunkX, chunkZ), plateMin, plateMax);
+				}
+			}
+
+			// Phase 2b: one deferred update pass over every changed position.
+			settleWorldUpdates(world, changedPositions);
+
+			// Entities last.
+			for (int chunkX = -1; chunkX <= 0; chunkX++) {
+				for (int chunkZ = -1; chunkZ <= 0; chunkZ++) {
+					entities += spawnChunkEntities(world, tempDir.resolve("entities"),
+							new ChunkPos(chunkX, chunkZ), plateMin, plateMax);
 				}
 			}
 		} finally {
@@ -127,9 +175,46 @@ public final class BuildplateImport {
 		}
 	}
 
+	/**
+	 * Phase 2 of the import: a single deferred update pass over every changed
+	 * position, mirroring the {@code !shouldUpdateNeighbors()} branch of
+	 * {@code StructureTemplate#place}:
+	 * <ul>
+	 * <li>{@link Block#postProcessState} re-runs the block's own
+	 * {@code getStateForNeighborUpdate} against its (now fully placed) 6
+	 * neighbors, so fences, stairs, trapdoors and other connection-property
+	 * blocks adopt their correct states;</li>
+	 * <li>{@code world.updateNeighbors(pos, block)} re-validates the
+	 * surrounding blocks — supported plants are confirmed by their already
+	 * placed support instead of popping, redstone resolves against the finished
+	 * layout;</li>
+	 * <li>{@code world.updateComparators} refreshes comparator outputs around
+	 * the freshly placed containers;</li>
+	 * <li>fluids get a vanilla-rate tick scheduled
+	 * ({@code world.scheduleFluidTick(pos, fluid, fluid.getTickRate(world))},
+	 * the delay {@code FlowableFluid} itself uses) so water levels re-settle.</li>
+	 * </ul>
+	 */
+	private static void settleWorldUpdates(ServerWorld world, List<BlockPos> changedPositions) {
+		for (BlockPos pos : changedPositions) {
+			BlockState placed = world.getBlockState(pos);
+			BlockState processed = Block.postProcessState(placed, world, pos);
+			if (processed != placed) {
+				world.setBlockState(pos, processed, UPDATE_FLAGS);
+			}
+			world.updateNeighbors(pos, processed.getBlock());
+			world.updateComparators(pos, processed.getBlock());
+			FluidState fluid = processed.getFluidState();
+			if (!fluid.isEmpty()) {
+				// Vanilla rate: FlowableFluid schedules with getTickRate(world) (5 ticks for water).
+				world.scheduleFluidTick(pos, fluid.getFluid(), fluid.getFluid().getTickRate(world));
+			}
+		}
+	}
+
 	/** Reads one chunk's block states from the ZIP and writes them into the live world. */
 	private static int applyChunkBlocks(ServerWorld world, Path regionDir, ChunkPos chunkPos,
-			int plateMin, int plateMax) throws IOException {
+			int plateMin, int plateMax, List<BlockPos> changedPositions) throws IOException {
 		NbtCompound chunkNbt = readChunkNbt(regionDir, chunkPos);
 		if (chunkNbt == null) {
 			return 0;
@@ -191,7 +276,9 @@ public final class BuildplateImport {
 						}
 						BlockPos pos = new BlockPos(worldX, y, worldZ);
 						if (world.getBlockState(pos) != target) {
-							world.setBlockState(pos, target, BuildplatePresets.SET_FLAGS);
+							// Phase 1 write: no neighbor reactions, no re-render.
+							world.setBlockState(pos, target, PLACE_FLAGS);
+							changedPositions.add(pos.toImmutable());
 							changed++;
 						}
 					}

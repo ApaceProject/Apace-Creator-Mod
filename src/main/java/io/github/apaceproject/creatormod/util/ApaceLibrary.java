@@ -31,9 +31,22 @@ import org.jetbrains.annotations.Nullable;
  * server consumes: four {@code region/r.X.Z.mca} files, four
  * {@code entities/r.X.Z.mca} files and a root {@code buildplate_metadata.json}
  * ({@code {"version":1,"size":<8|16|32>,"offset":<int>,"night":<bool>}}).
+ * Files ending in {@link #ALIAS_EXTENSION} are accepted as the same container
+ * — the export flow keeps writing {@code .zip} for Apace panel compatibility.
  */
 public final class ApaceLibrary {
 	public static final String FOLDER_PATH = "Apace-Creator/Buildplates";
+	/**
+	 * Library alias extension: a {@code .buildplate} file is the exact same ZIP
+	 * container (checked by content, not by extension) — only the name differs.
+	 * Exports still use {@code .zip}; the Apace panel only accepts that.
+	 */
+	public static final String ALIAS_EXTENSION = ".buildplate";
+	/**
+	 * Short, game-dir-relative form of {@link #FOLDER_PATH} for UI text — the
+	 * mod never renders absolute file-system paths on screen.
+	 */
+	public static final String DISPLAY_PATH = ".minecraft/" + FOLDER_PATH;
 	public static final String METADATA_FILE = "buildplate_metadata.json";
 	/** The eight region files every valid buildplate ZIP must contain. */
 	public static final Set<String> REGION_ENTRIES = Set.of(
@@ -77,14 +90,14 @@ public final class ApaceLibrary {
 		return dir;
 	}
 
-	/** Lists the *.zip files in the library, sorted by file name. */
+	/** Lists the *.zip and *.buildplate files in the library, sorted by file name. */
 	public static List<Entry> list() {
 		Path dir = getDir();
 		List<Entry> entries = new ArrayList<>();
 		if (!Files.isDirectory(dir)) {
 			return entries;
 		}
-		try (var stream = Files.newDirectoryStream(dir, "*.zip")) {
+		try (var stream = Files.newDirectoryStream(dir, ApaceLibrary::isLibraryFile)) {
 			for (Path file : stream) {
 				entries.add(inspect(file));
 			}
@@ -95,11 +108,20 @@ public final class ApaceLibrary {
 		return entries;
 	}
 
+	/** Whether a file name is a library container: {@code .zip} or {@code .buildplate}. */
+	private static boolean isLibraryFile(Path file) {
+		String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+		return name.endsWith(".zip") || name.endsWith(ALIAS_EXTENSION);
+	}
+
 	public static Entry inspect(Path file) {
 		String fileName = file.getFileName().toString();
-		String plateName = fileName.endsWith(".zip")
+		String lowerName = fileName.toLowerCase(Locale.ROOT);
+		String plateName = lowerName.endsWith(".zip")
 				? fileName.substring(0, fileName.length() - 4)
-				: fileName;
+				: lowerName.endsWith(ALIAS_EXTENSION)
+						? fileName.substring(0, fileName.length() - ALIAS_EXTENSION.length())
+						: fileName;
 		long bytes;
 		try {
 			bytes = Files.size(file);

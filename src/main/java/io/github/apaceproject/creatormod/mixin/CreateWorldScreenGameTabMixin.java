@@ -22,21 +22,26 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.function.Consumer;
 
 /**
- * Adds the Apace controls to the World tab of the world creation screen — the
- * tab that also holds the world-type selector — right below the vanilla
- * options: a "Plate Size" cycling button (8×8 Small → 16×16 Medium → 32×32
- * Adventure) and a "Load Buildplate…" button that opens the buildplate library.
+ * Adds the Apace controls to the Game tab of the world creation screen — the
+ * first tab with world name, game mode, difficulty and Allow Cheats — right
+ * below the Allow Cheats row: a "Plate Size" cycling button (8×8 Small →
+ * 16×16 Medium → 32×32 Adventure) and a "Load Buildplate…" button that opens
+ * the buildplate library. The World tab stays pure vanilla (type cycle only).
  *
  * <p>Both buttons are only visible while the Buildplate world type is selected;
  * when hidden their grid rows collapse to zero net height via negative margins
  * (button height minus margins equals -rowSpacing, so hidden rows contribute
- * exactly nothing), keeping the vanilla layout intact for normal worlds. A
- * {@link WorldCreator} listener keeps the pending creation (size and picked
- * ZIP) in sync with the UI.
+ * exactly nothing), keeping the vanilla layout intact for normal worlds.
+ *
+ * <p>Visibility is re-evaluated from a {@link WorldCreator} listener: the
+ * creator fires {@code update()} — and with it every listener — on every
+ * change, including {@code setWorldType} from the World tab, so the Game tab
+ * buttons appear and disappear live without re-entering the tab. The same
+ * listener keeps the pending creation (size and picked ZIP) in sync with the UI.
  */
-// WorldTab is a private inner class; targeting it by name is the only way in.
-@Mixin(targets = "net.minecraft.client.gui.screen.world.CreateWorldScreen$WorldTab")
-public abstract class CreateWorldScreenWorldTabMixin extends GridScreenTab {
+// GameTab is a private inner class; targeting it by name is the only way in.
+@Mixin(targets = "net.minecraft.client.gui.screen.world.CreateWorldScreen$GameTab")
+public abstract class CreateWorldScreenGameTabMixin extends GridScreenTab {
 	@Unique
 	private static final int[] APACE_SIZES = {8, 16, 32};
 	@Unique
@@ -46,15 +51,16 @@ public abstract class CreateWorldScreenWorldTabMixin extends GridScreenTab {
 	@Unique
 	private static final Text APACE_LOAD_LABEL = Text.literal("Load Buildplate…");
 
-	// The vanilla World tab rows are: world type + customize (0), seed (1),
-	// generate-structures/bonus-chest options (2) — ours continue below.
+	// The vanilla Game tab rows are: world name (0), game mode (1), difficulty
+	// (2), allow-cheats (3) — ours continue below. (The vanilla experiments row
+	// only exists on non-stable versions, so rows 4/5 are free on 1.20.4.)
 	@Unique
-	private static final int APACE_SIZE_ROW = 3;
+	private static final int APACE_SIZE_ROW = 4;
 	@Unique
-	private static final int APACE_LOAD_ROW = 4;
-	/** Matches the vanilla World tab column width (type + customize row). */
+	private static final int APACE_LOAD_ROW = 5;
+	/** Matches the vanilla Game tab controls (game mode, difficulty, cheats). */
 	@Unique
-	private static final int APACE_BUTTON_WIDTH = 310;
+	private static final int APACE_BUTTON_WIDTH = 210;
 	/** Hidden rows must contribute net zero: 20px button minus 2x14px margins. */
 	@Unique
 	private static final int APACE_HIDDEN_MARGIN = 14;
@@ -70,7 +76,7 @@ public abstract class CreateWorldScreenWorldTabMixin extends GridScreenTab {
 	@Unique
 	private boolean apace$visibleState;
 
-	protected CreateWorldScreenWorldTabMixin(Text title) {
+	protected CreateWorldScreenGameTabMixin(Text title) {
 		super(title);
 	}
 
@@ -83,18 +89,21 @@ public abstract class CreateWorldScreenWorldTabMixin extends GridScreenTab {
 						.initially(APACE_DEFAULT_SIZE)
 						.build(0, 0, APACE_BUTTON_WIDTH, 20, APACE_SIZE_LABEL,
 								(button, value) -> BuildplatePendingCreation.setSize(value)),
-				APACE_SIZE_ROW, 0, 1, 2, this.apace$sizePositioner);
+				APACE_SIZE_ROW, 0, this.apace$sizePositioner);
 
 		this.apace$loadPositioner = this.grid.copyPositioner();
 		this.apace$loadButton = this.grid.add(
 				ButtonWidget.builder(APACE_LOAD_LABEL, button -> this.apace$openLibrary(outer))
 						.width(APACE_BUTTON_WIDTH)
 						.build(),
-				APACE_LOAD_ROW, 0, 1, 2, this.apace$loadPositioner);
+				APACE_LOAD_ROW, 0, this.apace$loadPositioner);
 
 		this.apace$sizeButton.visible = false;
 		this.apace$loadButton.visible = false;
 
+		// update() fires on every creator change — setWorldType included — so
+		// this also covers cycling the type on the World tab while the Game tab
+		// is not the visible one.
 		outer.getWorldCreator().addListener(creator -> this.apace$refresh(outer));
 	}
 
@@ -178,7 +187,8 @@ public abstract class CreateWorldScreenWorldTabMixin extends GridScreenTab {
 	 * Collapses a hidden button's grid row to zero net height so the vanilla
 	 * layout keeps its original proportions. The row height is the widget height
 	 * plus the top/bottom margins; a 20px button with 14px margins on each side
-	 * measures -8px, which cancels out the 8px row spacing exactly.
+	 * measures -8px, which cancels out the 8px row spacing exactly (the Game tab
+	 * grid uses the same 8px row spacing as the World tab).
 	 */
 	@Unique
 	private void apace$collapse(@Nullable Positioner positioner, boolean visible) {

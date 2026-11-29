@@ -8,7 +8,7 @@
 		"GameMenuScreenMixin",
 		"TitleScreenMixin",
 		"CreateWorldScreenMixin",
-		"CreateWorldScreenWorldTabMixin",
+		"CreateWorldScreenGameTabMixin",
 		"WorldCreatorMixin",
 		"WorldCreatorWorldTypeMixin",
 		"IntegratedServerMixin",
