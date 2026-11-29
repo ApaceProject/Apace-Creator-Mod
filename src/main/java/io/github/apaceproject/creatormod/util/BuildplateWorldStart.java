@@ -10,6 +10,7 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
 
@@ -80,6 +81,7 @@ public final class BuildplateWorldStart {
 		try {
 			int offset;
 			boolean night;
+			BlockPos spawn;
 			List<Text> messages;
 			if (zipPath != null) {
 				BuildplateImport.Result result = BuildplateImport.inject(server, overworld, zipPath,
@@ -87,20 +89,27 @@ public final class BuildplateWorldStart {
 				size = result.size();
 				offset = result.offset();
 				night = result.night();
+				// The import's settle pass has run inside inject(): the world state is
+				// final, so the spawn can be derived from it now (the metadata offset
+				// can lie — builds may sit higher/lower or cover the plate center).
+				spawn = resolveSpawn(overworld, size, offset);
 				messages = List.of(Text.literal(
 						"Buildplate '" + result.plateName() + "' (" + result.size() + "×" + result.size()
-								+ ") ready. Build inside the border, then open the Game Menu (Esc) → Export.")
+								+ ") ready. Build inside the border, then open the Game Menu (Esc) → Export. Spawn at "
+								+ coords(spawn) + ".")
 						.formatted(Formatting.GREEN));
 			} else {
 				offset = BuildplatePresets.PLATE_OFFSET;
 				night = false;
 				BuildplatePresets.buildTemplate(overworld, size);
+				spawn = resolveSpawn(overworld, size, offset);
 				messages = List.of(Text.literal(
-						"Buildplate " + size + "×" + size + " ready. Build inside the border, then open the Game Menu (Esc) → Export.")
+						"Buildplate " + size + "×" + size + " ready. Build inside the border, then open the Game Menu (Esc) → Export. Spawn at "
+								+ coords(spawn) + ".")
 						.formatted(Formatting.GREEN));
 			}
 
-			BuildplatePresets.applyWorldSetup(server, overworld, size, offset, night);
+			BuildplatePresets.applyWorldSetup(server, overworld, size, offset, night, spawn);
 			// Flush everything to disk right away so the freshly prepared world is safe.
 			server.saveAll(false, true, false);
 
@@ -112,7 +121,9 @@ public final class BuildplateWorldStart {
 			try {
 				// Fall back to a clean template world so the creation is still usable.
 				BuildplatePresets.buildTemplate(overworld, size);
-				BuildplatePresets.applyWorldSetup(server, overworld, size, BuildplatePresets.PLATE_OFFSET, false);
+				BlockPos spawn = resolveSpawn(overworld, size, BuildplatePresets.PLATE_OFFSET);
+				BuildplatePresets.applyWorldSetup(server, overworld, size, BuildplatePresets.PLATE_OFFSET,
+						false, spawn);
 				publishMessages(server, List.of(Text.literal(
 						"Buildplate setup failed: " + e + " — a clean empty plate was created instead.")
 						.formatted(Formatting.RED)));
@@ -120,6 +131,28 @@ public final class BuildplateWorldStart {
 				ApaceCreatorModClient.LOGGER.error("Buildplate world start fallback failed too", fallbackError);
 			}
 		}
+	}
+
+	/**
+	 * Spawn from the actual world state (see {@link BuildplatePresets#findSafeSpawn});
+	 * falls back to the fixed plate-center spawn only if no standable column exists.
+	 */
+	private static BlockPos resolveSpawn(ServerWorld overworld, int size, int offset) {
+		BlockPos spawn = BuildplatePresets.findSafeSpawn(overworld, size, offset);
+		if (spawn == null) {
+			ApaceCreatorModClient.LOGGER.warn(
+					"No standable spawn column found on the plate (size {}, offset {}) — using the plate center",
+					size, offset);
+			return new BlockPos(0, offset + 1, 0);
+		}
+		ApaceCreatorModClient.LOGGER.info("Spawn set to {} (size {}, offset {})",
+				coords(spawn), size, offset);
+		return spawn;
+	}
+
+	/** Human-readable "x, y, z" for chat messages and logs. */
+	private static String coords(BlockPos pos) {
+		return pos.getX() + ", " + pos.getY() + ", " + pos.getZ();
 	}
 
 	private static void publishMessages(MinecraftServer server, List<Text> messages) {
