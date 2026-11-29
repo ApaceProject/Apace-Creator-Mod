@@ -63,7 +63,7 @@ public final class ApaceLibrary {
 	}
 
 	/** One library listing row. */
-	public record Entry(String fileName, String plateName, @Nullable Metadata metadata, boolean valid,
+	public record Entry(Path file, String fileName, String plateName, @Nullable Metadata metadata, boolean valid,
 			@Nullable String invalidReason, long bytes) {
 		public String summary() {
 			if (!this.valid || this.metadata == null) {
@@ -175,14 +175,14 @@ public final class ApaceLibrary {
 		try (ZipFile zip = new ZipFile(file.toFile(), StandardCharsets.UTF_8)) {
 			Metadata metadata = readMetadata(zip);
 			if (metadata == null) {
-				return new Entry(fileName, plateName, null, false, INVALID_MISSING_METADATA, bytes);
+				return new Entry(file, fileName, plateName, null, false, INVALID_MISSING_METADATA, bytes);
 			}
 			if (!hasAllRegionEntries(zip)) {
-				return new Entry(fileName, plateName, metadata, false, INVALID_MISSING_REGIONS, bytes);
+				return new Entry(file, fileName, plateName, metadata, false, INVALID_MISSING_REGIONS, bytes);
 			}
-			return new Entry(fileName, plateName, metadata, true, null, bytes);
+			return new Entry(file, fileName, plateName, metadata, true, null, bytes);
 		} catch (IOException e) {
-			return new Entry(fileName, plateName, null, false, INVALID_BAD_METADATA, bytes);
+			return new Entry(file, fileName, plateName, null, false, INVALID_BAD_METADATA, bytes);
 		}
 	}
 

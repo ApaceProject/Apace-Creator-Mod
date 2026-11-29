@@ -5,6 +5,7 @@ import io.github.apaceproject.creatormod.ApaceState;
 import io.github.apaceproject.creatormod.util.ApaceLibrary;
 import io.github.apaceproject.creatormod.util.BuildplateExporter;
 import io.github.apaceproject.creatormod.util.BuildplatePreview;
+import io.github.apaceproject.creatormod.util.PlatePreviewTextures;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,6 +24,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.screen.ScreenTexts;
 import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.Util;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.world.World;
@@ -52,7 +54,7 @@ public class PlateExportScreen extends Screen {
 	private static final Text SUCCESS_HEADING = Text.literal("Buildplate exported.");
 	/** One line telling the player what the ZIP actually is. */
 	private static final Text ZIP_EXPLANATION = Text.literal(
-			"The ZIP holds the terrain and entities of the plate area plus its metadata — upload it to your Apace server.");
+			"The ZIP holds the plate terrain, entities, metadata and a preview render — upload it to your Apace server.");
 
 	/** Readability cap for the unsupported-blocks list. */
 	private static final int MAX_WARNING_ENTRIES = 10;
@@ -63,6 +65,9 @@ public class PlateExportScreen extends Screen {
 	private static final int PAIRED_BUTTON_WIDTH = 98;
 	private static final int OFFSET_MIN = ApaceState.MIN_OFFSET;
 	private static final int OFFSET_MAX = ApaceState.MAX_OFFSET;
+	/** Side of the square preview thumbnail shown after a successful export. */
+	private static final int PREVIEW_DISPLAY_SIZE = 96;
+	private static final int PREVIEW_MARGIN = 8;
 
 	// Plain ARGB colors: DrawContext text calls take the color as a parameter.
 	private static final int TITLE_COLOR = 0xFFFFFF;
@@ -88,6 +93,12 @@ public class PlateExportScreen extends Screen {
 	@Nullable
 	private Path exportedZip;
 	private Map<String, Integer> unsupportedBlocks = new TreeMap<>();
+	/**
+	 * Preview thumbnail textures of the exported ZIP; created on success and
+	 * released when the screen goes away — no GL textures outlive the screen.
+	 */
+	@Nullable
+	private PlatePreviewTextures previews;
 
 	@Nullable
 	private TextFieldWidget offsetField;
@@ -300,6 +311,9 @@ public class PlateExportScreen extends Screen {
 		this.exporting = false;
 		this.exportedZip = result.zipFile();
 		this.unsupportedBlocks = result.unsupportedBlocks();
+		if (this.previews == null) {
+			this.previews = new PlatePreviewTextures();
+		}
 		this.setStatus(SUCCESS_HEADING, SUCCESS_COLOR);
 		this.clearAndInit(); // Reveals the "Open folder" button and the warnings.
 	}
@@ -364,6 +378,18 @@ public class PlateExportScreen extends Screen {
 			String resultName = this.exportedZip.getFileName().toString();
 			context.drawCenteredTextWithShadow(this.textRenderer,
 					Text.literal("Saved as " + resultName), centerX, this.statusY() + 10, HELPER_COLOR);
+
+			// The preview.png that went into the ZIP, read back from the file
+			// itself — proof of exactly what was embedded.
+			Identifier preview = this.previews == null ? null : this.previews.get(this.exportedZip);
+			if (preview != null) {
+				int px = this.width - PREVIEW_DISPLAY_SIZE - PREVIEW_MARGIN;
+				int py = PREVIEW_MARGIN + 4;
+				context.drawTexture(preview, px, py, PREVIEW_DISPLAY_SIZE, PREVIEW_DISPLAY_SIZE,
+						0.0F, 0.0F, BuildplatePreview.OUTPUT_SIZE, BuildplatePreview.OUTPUT_SIZE,
+						BuildplatePreview.OUTPUT_SIZE, BuildplatePreview.OUTPUT_SIZE);
+				context.drawBorder(px, py, PREVIEW_DISPLAY_SIZE, PREVIEW_DISPLAY_SIZE, 0x66FFFFFF);
+			}
 		}
 
 		this.renderWarnings(context, centerX, this.warningsY());
@@ -450,5 +476,16 @@ public class PlateExportScreen extends Screen {
 		if (this.client != null) {
 			this.client.setScreen(this.parent);
 		}
+	}
+
+	@Override
+	public void removed() {
+		// Runs for every exit path (back, ESC, another screen, world close):
+		// release the preview texture and its image.
+		if (this.previews != null) {
+			this.previews.close();
+			this.previews = null;
+		}
+		super.removed();
 	}
 }

@@ -1,6 +1,8 @@
 package io.github.apaceproject.creatormod.screen;
 
 import io.github.apaceproject.creatormod.util.ApaceLibrary;
+import io.github.apaceproject.creatormod.util.BuildplatePreview;
+import io.github.apaceproject.creatormod.util.PlatePreviewTextures;
 import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.client.MinecraftClient;
@@ -10,6 +12,7 @@ import net.minecraft.client.gui.widget.AlwaysSelectedEntryListWidget;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.screen.ScreenTexts;
 import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.Util;
 import org.jetbrains.annotations.Nullable;
 
@@ -33,6 +36,9 @@ public class ApaceLibraryScreen extends Screen {
 
 	private static final int PAIRED_BUTTON_WIDTH = 98;
 	private static final int BUTTON_HEIGHT = ButtonWidget.DEFAULT_HEIGHT;
+	/** Side of the square preview thumbnail drawn before each entry's text. */
+	private static final int THUMBNAIL_SIZE = 20;
+	private static final int THUMBNAIL_TEXT_GAP = 6;
 
 	// Plain ARGB colors: DrawContext text calls take the color as a parameter.
 	private static final int TITLE_COLOR = 0xFFFFFF;
@@ -53,6 +59,12 @@ public class ApaceLibraryScreen extends Screen {
 	private ButtonWidget openFolderButton;
 	@Nullable
 	private Text openFolderError;
+	/**
+	 * Preview thumbnail textures, created per listing and released when the
+	 * screen goes away — no GL textures outlive the screen.
+	 */
+	@Nullable
+	private PlatePreviewTextures previews;
 
 	public ApaceLibraryScreen(Screen parent, boolean hasPendingImport,
 			Consumer<ApaceLibrary.@Nullable Entry> onSelect) {
@@ -88,6 +100,12 @@ public class ApaceLibraryScreen extends Screen {
 	}
 
 	private void refreshList() {
+		// A fresh cache per listing: refreshed entries pick up changed
+		// previews, and the old textures (if any) are released right away.
+		if (this.previews != null) {
+			this.previews.close();
+		}
+		this.previews = new PlatePreviewTextures();
 		if (this.list == null) {
 			return;
 		}
@@ -164,6 +182,17 @@ public class ApaceLibraryScreen extends Screen {
 		if (this.client != null) {
 			this.client.setScreen(this.parent);
 		}
+	}
+
+	@Override
+	public void removed() {
+		// Runs for every exit path (back, ESC, another screen, world close):
+		// release the thumbnail textures and their images.
+		if (this.previews != null) {
+			this.previews.close();
+			this.previews = null;
+		}
+		super.removed();
 	}
 
 	private class PlateList extends AlwaysSelectedEntryListWidget<PlateList.Row> {
@@ -250,6 +279,17 @@ public class ApaceLibraryScreen extends Screen {
 					context.drawTextWithShadow(ApaceLibraryScreen.this.textRenderer, NONE_LABEL, textX, y + 2,
 							HELPER_COLOR);
 					return;
+				}
+				// The plate preview thumbnail (whole 512x512 texture scaled
+				// into a small square); entries without a preview keep the old
+				// text-only row.
+				PlatePreviewTextures previews = ApaceLibraryScreen.this.previews;
+				Identifier preview = previews == null ? null : previews.get(this.entry.file());
+				if (preview != null) {
+					context.drawTexture(preview, textX, y + 3, THUMBNAIL_SIZE, THUMBNAIL_SIZE,
+							0.0F, 0.0F, BuildplatePreview.OUTPUT_SIZE, BuildplatePreview.OUTPUT_SIZE,
+							BuildplatePreview.OUTPUT_SIZE, BuildplatePreview.OUTPUT_SIZE);
+					textX += THUMBNAIL_SIZE + THUMBNAIL_TEXT_GAP;
 				}
 				context.drawTextWithShadow(ApaceLibraryScreen.this.textRenderer,
 						Text.literal(this.entry.plateName()), textX, y + 2, NAME_COLOR);
