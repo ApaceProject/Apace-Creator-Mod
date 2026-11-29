@@ -101,6 +101,14 @@ Every export lands in the dedicated exports folder `.minecraft/Apace-Creator/Exp
 
 `preview.png` is a 512×512 render of the whole plate, written at export time from a dedicated camera pass (corner view, 30° downward tilt, daytime, the entire plate framed) — not a screenshot of the player's screen. It is optional: consumers that only understand the base format (like the Apace panel importer) drop unknown root entries, and older exports without a preview stay fully valid. The mod's own library and export screens display it as a thumbnail.
 
+### Corner marker: choosing the preview angle
+
+Normally the preview is taken from a fixed corner view (45°). To choose the viewing corner yourself, place **exactly one barrier block** on one of the **four corner columns** of the plate (any height — only X and Z matter). The preview camera then rotates in 90° steps so that the corner carrying the barrier is the one **nearest to the camera**; pitch, distance and framing stay the same.
+
+The marker barrier never travels with the export: it is excluded from `preview.png` and from the exported region data, so importing the ZIP back (or uploading it to the Apace panel) reproduces the plate **without** that barrier.
+
+The condition is strict: **exactly one** barrier block in the whole plate area **and** sitting on a corner column. With zero barriers, more than one barrier, or a single barrier anywhere else, nothing changes — the camera keeps the fixed 45° corner view and barriers are exported as ordinary content (subject to the usual Minecraft Earth supported-blocks check).
+
 `buildplate_metadata.json`:
 
 ```json

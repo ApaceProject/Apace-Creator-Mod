@@ -5,6 +5,7 @@ import io.github.apaceproject.creatormod.ApaceState;
 import io.github.apaceproject.creatormod.util.ApaceLibrary;
 import io.github.apaceproject.creatormod.util.BuildplateExporter;
 import io.github.apaceproject.creatormod.util.BuildplatePreview;
+import io.github.apaceproject.creatormod.util.CornerBarrierMarker;
 import io.github.apaceproject.creatormod.util.PlatePreviewTextures;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -27,6 +28,7 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.Util;
 import net.minecraft.util.WorldSavePath;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
 
@@ -196,6 +198,10 @@ public class PlateExportScreen extends Screen {
 	 * wait for chunk streaming, grab, crop, restore everything) and the heavy
 	 * region file copying on a worker thread. The preview never fails the
 	 * export: any error only means the ZIP is written without preview.png.
+	 * A {@link CornerBarrierMarker} (exactly one barrier on a plate corner
+	 * column), when present, is scanned after the save: it rotates the preview
+	 * camera so its corner faces the camera and is excluded from both the
+	 * preview and the exported region data.
 	 */
 	private void export() {
 		if (this.exporting || !this.offsetValid) {
@@ -253,6 +259,21 @@ public class PlateExportScreen extends Screen {
 				this.executor.execute(() -> this.onExportFailed(e.toString()));
 				return;
 			}
+			// The corner barrier marker (preview camera angle + export
+			// exclusion) is scanned against the same just-flushed snapshot as
+			// the region copy below reads. Never fails the export: a failed
+			// scan only means a fixed 45° preview and no exclusion.
+			BlockPos marker = null;
+			try {
+				ServerWorld overworld = this.server.getWorld(World.OVERWORLD);
+				if (overworld != null) {
+					marker = CornerBarrierMarker.find(overworld, size);
+				}
+			} catch (Throwable t) {
+				ApaceCreatorModClient.LOGGER.warn("Corner barrier marker scan failed; ignoring the marker", t);
+				marker = null;
+			}
+			final BlockPos markerFinal = marker;
 			BuildplatePreview.Session session = null;
 			if (previewPath != null) {
 				// Arm the preview capture on the server thread (player
@@ -262,7 +283,7 @@ public class PlateExportScreen extends Screen {
 					if (overworld != null) {
 						int topY = BuildplatePreview.scanTopY(overworld, size);
 						session = BuildplatePreview.begin(this.server, playerId, size, offset, topY,
-								renderSetup, previewPath);
+								renderSetup, previewPath, markerFinal);
 					}
 				} catch (Throwable t) {
 					ApaceCreatorModClient.LOGGER.warn(
@@ -283,7 +304,7 @@ public class PlateExportScreen extends Screen {
 						}
 					}
 					BuildplateExporter.Result result = BuildplateExporter.export(this.server, size, offset,
-							night, preview);
+							night, preview, markerFinal);
 					this.executor.execute(() -> this.onExportSucceeded(result));
 				} catch (Exception e) {
 					ApaceCreatorModClient.LOGGER.error("Buildplate export failed", e);

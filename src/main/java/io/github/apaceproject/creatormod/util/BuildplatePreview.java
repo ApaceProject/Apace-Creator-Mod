@@ -10,6 +10,9 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
 import net.minecraft.client.render.Camera;
@@ -39,21 +42,25 @@ import org.jetbrains.annotations.Nullable;
  *   <li><b>Server thread</b> (called from the export flow after
  *   {@code saveAll}): snapshots the state to restore later (player position /
  *   rotation, time of day, weather, world border), then teleports the host
- *   player to a camera position that frames the entire plate — yaw 45° (a
- *   corner view), a 30° downward tilt (the requested "-30°" in graphics
- *   convention; Minecraft pitch is positive downwards), daytime (time 1000 +
- *   clear weather) and the world border pushed far out so its wall cannot
- *   appear in the frame. Imported (night) buildplates are previewed in
- *   daytime too, so previews stay consistent; everything is restored
- *   afterwards.</li>
+ *   player to a camera position that frames the entire plate — a diagonal
+ *   corner view ({@link #CAMERA_YAW} by default, or the corner carrying the
+ *   {@link CornerBarrierMarker corner barrier marker} when one is placed),
+ *   a 30° downward tilt (the requested "-30°" in graphics convention;
+ *   Minecraft pitch is positive downwards), daytime (time 1000 + clear
+ *   weather) and the world border pushed far out so its wall cannot appear
+ *   in the frame. Imported (night) buildplates are previewed in daytime too,
+ *   so previews stay consistent; everything is restored afterwards.</li>
  *   <li><b>Render thread</b> (hooked at the tail of
  *   {@code GameRenderer#renderWorld} — after the world and the hand are drawn,
  *   before the HUD and screens): after a warmup of a few frames (chunk
  *   streaming around the new camera position), hides the hand
  *   ({@code GameRenderer#setRenderHand}), the HUD
  *   ({@code GameOptions#hudHidden}), the block outline and the client-side
- *   gravity of the host player (mid-air camera must not drift), then grabs
- *   the framebuffer with {@link ScreenshotRecorder#takeScreenshot}.</li>
+ *   gravity of the host player (mid-air camera must not drift), temporarily
+ *   replaces the corner barrier marker block with air in the <em>client</em>
+ *   world (see {@link #hideClientChrome} for why the server world is not
+ *   touched), then grabs the framebuffer with
+ *   {@link ScreenshotRecorder#takeScreenshot}.</li>
  *   <li><b>Worker thread</b>: projects the 8 corners of the plate bounding box
  *   world → screen (the frame's own projection matrix from
  *   {@code RenderSystem#getProjectionMatrix} plus the camera view rotation —
@@ -84,7 +91,7 @@ public final class BuildplatePreview {
 	private static final int WARMUP_FRAMES = 15;
 	/** How long the export worker waits for the capture before writing the ZIP without it. */
 	private static final long COMPLETION_TIMEOUT_MS = 20000;
-	/** Camera yaw: 45° looks at the plate from a corner. */
+	/** Camera yaw for the default (marker-less) view: 45° looks at the plate from a corner. */
 	private static final float CAMERA_YAW = 45.0f;
 	/**
 	 * Camera tilt: the requested "pitch ≈ −30°" in graphics convention
@@ -133,6 +140,12 @@ public final class BuildplatePreview {
 		private final int offset;
 		private final int topY;
 		private final UUID playerId;
+		/**
+		 * The corner barrier marker block position, or null when the export
+		 * carries no marker (see {@link CornerBarrierMarker}). Immutable, so
+		 * it is safe to hand across threads.
+		 */
+		private final @Nullable BlockPos marker;
 		private final CountDownLatch latch = new CountDownLatch(1);
 		private final AtomicBoolean chromeRestored = new AtomicBoolean(false);
 		private final AtomicBoolean worldRestored = new AtomicBoolean(false);
@@ -143,6 +156,10 @@ public final class BuildplatePreview {
 		private boolean prevRenderHand;
 		private boolean prevBlockOutline;
 		private boolean prevNoGravity;
+		/** Whether the marker block was replaced with air in the client world; see {@link #hideClientChrome}. */
+		private boolean markerHidden;
+		/** The client-side block state to put back at {@link #marker}. */
+		private BlockState markerRestoreState;
 		private int warmupFrames;
 
 		// Written by the render thread / server task, read by the export worker.
@@ -150,7 +167,7 @@ public final class BuildplatePreview {
 		private volatile boolean previewWritten;
 
 		Session(MinecraftServer server, UUID playerId, Path outputFile, SavedState saved, double cameraX,
-				double cameraY, double cameraZ, int size, int offset, int topY) {
+				double cameraY, double cameraZ, int size, int offset, int topY, @Nullable BlockPos marker) {
 			this.server = server;
 			this.playerId = playerId;
 			this.outputFile = outputFile;
@@ -161,6 +178,7 @@ public final class BuildplatePreview {
 			this.size = size;
 			this.offset = offset;
 			this.topY = topY;
+			this.marker = marker;
 		}
 
 		/** Whether the preview PNG exists and was written completely. */
@@ -179,16 +197,27 @@ public final class BuildplatePreview {
 	 * camera in place (teleport + daytime + clear weather + border out of the
 	 * frame) and arm the render-thread hook. Returns the session the export
 	 * flow should await, or null when no preview can be made (no host player).
+	 *
+	 * @param marker the {@link CornerBarrierMarker} position, or null when no
+	 *               marker is placed — with a marker the camera rotates so the
+	 *               corner carrying the barrier is nearest to the camera
+	 *               (otherwise the default 45° corner view stays)
 	 */
 	public static @Nullable Session begin(MinecraftServer server, UUID playerId, int size, int offset,
-			int topY, RenderSetup setup, Path outputFile) {
+			int topY, RenderSetup setup, Path outputFile, @Nullable BlockPos marker) {
 		ServerWorld world = server.getWorld(World.OVERWORLD);
 		ServerPlayerEntity player = playerId == null ? null : server.getPlayerManager().getPlayer(playerId);
 		if (world == null || player == null) {
 			return null;
 		}
 
-		double[] camera = fitCamera(size, offset, topY, setup);
+		float yaw = marker == null ? CAMERA_YAW : CornerBarrierMarker.cornerYaw(marker);
+		if (marker != null) {
+			ApaceCreatorModClient.LOGGER.info(
+					"Corner barrier marker at {} — preview camera yaw {}°, marker hidden from the preview",
+					marker.toShortString(), yaw);
+		}
+		double[] camera = fitCamera(size, offset, topY, setup, yaw);
 		WorldBorder border = world.getWorldBorder();
 		SavedState saved = new SavedState(
 				player.getX(), player.getY(), player.getZ(), player.getYaw(), player.getPitch(),
@@ -201,7 +230,7 @@ public final class BuildplatePreview {
 		// The camera is the player's eye, so the feet position sits eyeHeight
 		// below it.
 		player.networkHandler.requestTeleport(camera[0], camera[1] - setup.eyeHeight(), camera[2],
-				CAMERA_YAW, CAMERA_PITCH);
+				yaw, CAMERA_PITCH);
 		// Consistent daytime previews (also for night plates); restored after the grab.
 		world.setTimeOfDay(1000L);
 		world.setWeather(CLEAR_WEATHER_TICKS, 0, false, false);
@@ -211,7 +240,7 @@ public final class BuildplatePreview {
 		border.setSize(Math.max(4.0D * border.getSize(), 1000000.0D));
 
 		Session s = new Session(server, playerId, outputFile, saved, camera[0], camera[1], camera[2],
-				size, offset, topY);
+				size, offset, topY, marker);
 		session = s;
 		return s;
 	}
@@ -255,6 +284,20 @@ public final class BuildplatePreview {
 			client.gameRenderer.setBlockOutlineEnabled(s.prevBlockOutline);
 			if (client.player != null) {
 				client.player.setNoGravity(s.prevNoGravity);
+			}
+			if (s.markerHidden) {
+				// The marker block replacement must go through the render
+				// thread (it touches client world data and the renderer), so
+				// unlike the plain chrome fields it is scheduled, not written.
+				final BlockPos marker = s.marker;
+				final BlockState restore = s.markerRestoreState;
+				s.markerHidden = false;
+				s.markerRestoreState = null;
+				client.execute(() -> {
+					if (client.world != null) {
+						client.world.setBlockState(marker, restore, Block.NOTIFY_ALL | Block.FORCE_STATE);
+					}
+				});
 			}
 		}
 		restoreWorld(s);
@@ -332,7 +375,23 @@ public final class BuildplatePreview {
 		}
 	}
 
-	/** Hides the pieces of client chrome that would end up inside the grabbed frame. */
+	/**
+	 * Hides the pieces of client chrome that would end up inside the grabbed
+	 * frame, and replaces the corner barrier marker block with air in the
+	 * client world so it cannot appear in preview.png.
+	 *
+	 * <p>The replacement is deliberately <em>client-side only</em>. The export
+	 * screen pauses the integrated server ({@code Screen#shouldPause} defaults
+	 * to true), and a paused {@code IntegratedServer#tick} returns before
+	 * {@code MinecraftServer#tick} — server block updates queue up in
+	 * {@code ChunkHolder} and only flush to the client on world ticks. A
+	 * server-side {@code setBlockState} would therefore not reach the renderer
+	 * before the grab (and would needlessly edit the player's real world); the
+	 * client world is what renders, so that is the one patched here. The
+	 * exported ZIP excludes the marker separately, at the region-NBT level
+	 * (see {@code BuildplateExporter}); the server world keeps the barrier
+	 * untouched, so nothing has to be restored there.
+	 */
 	private static void hideClientChrome(MinecraftClient client, Session s) {
 		s.prevHudHidden = client.options.hudHidden;
 		GameRendererAccessor gameRendererAccessor = (GameRendererAccessor) client.gameRenderer;
@@ -347,6 +406,19 @@ public final class BuildplatePreview {
 			// physics would pull the player (the camera) down during warmup.
 			client.player.setNoGravity(true);
 		}
+		if (s.marker != null && client.world != null) {
+			BlockState markerState = client.world.getBlockState(s.marker);
+			if (markerState.isOf(Blocks.BARRIER)) {
+				// Flags 19 = NOTIFY_ALL | FORCE_STATE, exactly what vanilla's
+				// own client block-update path (BlockUpdateS2CPacket#apply)
+				// uses; it re-renders the block immediately, well within the
+				// warmup frames.
+				client.world.setBlockState(s.marker, Blocks.AIR.getDefaultState(),
+						Block.NOTIFY_ALL | Block.FORCE_STATE);
+				s.markerRestoreState = markerState;
+				s.markerHidden = true;
+			}
+		}
 		s.hideApplied = true;
 	}
 
@@ -360,6 +432,14 @@ public final class BuildplatePreview {
 		client.gameRenderer.setBlockOutlineEnabled(s.prevBlockOutline);
 		if (client.player != null) {
 			client.player.setNoGravity(s.prevNoGravity);
+		}
+		if (s.markerHidden) {
+			BlockState restore = s.markerRestoreState;
+			s.markerHidden = false;
+			s.markerRestoreState = null;
+			if (restore != null && client.world != null) {
+				client.world.setBlockState(s.marker, restore, Block.NOTIFY_ALL | Block.FORCE_STATE);
+			}
 		}
 	}
 
@@ -401,8 +481,11 @@ public final class BuildplatePreview {
 	 * the plate box exactly on the frustum edge of the narrower field of view,
 	 * then add {@link #FIT_MARGIN}. Returns world-space {@code [x, y, z]} of
 	 * the camera (the player's eye). Runs on the server thread — pure math.
+	 *
+	 * @param yaw the horizontal camera direction: {@link #CAMERA_YAW}, or the
+	 *            corner-facing yaw picked by {@link CornerBarrierMarker#cornerYaw}
 	 */
-	private static double[] fitCamera(int size, int offset, int topY, RenderSetup setup) {
+	private static double[] fitCamera(int size, int offset, int topY, RenderSetup setup, float yaw) {
 		double minY = offset;
 		double maxY = Math.max(offset + 1.0D, topY + 1.0D);
 		double centerY = (minY + maxY) / 2.0D;
@@ -417,13 +500,13 @@ public final class BuildplatePreview {
 		double halfFov = Math.min(vFov, hFov) / 2.0D;
 		double distance = radius / Math.max(0.05D, Math.sin(halfFov)) * FIT_MARGIN;
 
-		// Minecraft look vector for yaw 45 / pitch 30 (pitch positive = down):
+		// Minecraft look vector for the given yaw / pitch 30 (pitch positive = down):
 		// x = -sin(yaw)·cos(pitch), y = -sin(pitch), z = cos(yaw)·cos(pitch).
-		double yaw = Math.toRadians(CAMERA_YAW);
+		double yawRadians = Math.toRadians(yaw);
 		double pitch = Math.toRadians(CAMERA_PITCH);
-		double lookX = -Math.sin(yaw) * Math.cos(pitch);
+		double lookX = -Math.sin(yawRadians) * Math.cos(pitch);
 		double lookY = -Math.sin(pitch);
-		double lookZ = Math.cos(yaw) * Math.cos(pitch);
+		double lookZ = Math.cos(yawRadians) * Math.cos(pitch);
 		// The plate center is the origin in x/z; the camera sits that look
 		// direction behind the box center.
 		return new double[]{-lookX * distance, centerY - lookY * distance, -lookZ * distance};

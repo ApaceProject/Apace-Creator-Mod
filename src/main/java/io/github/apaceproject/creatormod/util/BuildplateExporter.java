@@ -24,6 +24,7 @@ import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtList;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.WorldSavePath;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.storage.RegionFile;
 import org.jetbrains.annotations.Nullable;
@@ -47,6 +48,11 @@ import org.jetbrains.annotations.Nullable;
  *       fully compatible.</li>
  *   <li>The plate is centered on (0,0) and spans {@code -size/2 .. size/2-1}
  *       in x and z; the ground surface sits at Y = offset.</li>
+ *   <li>When a {@link CornerBarrierMarker corner barrier marker} is placed on
+ *       the plate, that barrier block is excluded from the copied region data:
+ *       the block becomes air in the exported chunk NBT, so importing the ZIP
+ *       back reproduces the plate without it. Without a marker, barrier blocks
+ *       are exported like any other block.</li>
  * </ul>
  *
  * <p>Every export ZIP lands in the dedicated exports folder
@@ -80,9 +86,12 @@ public final class BuildplateExporter {
 	 * @param previewFile a finished {@code preview.png} to embed at the ZIP
 	 *                    root (see {@link BuildplatePreview}); null or an
 	 *                    unreadable path simply exports without a preview
+	 * @param marker      the {@link CornerBarrierMarker} block position
+	 *                    (excluded from the copied region data), or null when
+	 *                    no marker is placed
 	 */
 	public static Result export(MinecraftServer server, int size, int offset, boolean night,
-			@Nullable Path previewFile) throws IOException {
+			@Nullable Path previewFile, @Nullable BlockPos marker) throws IOException {
 		Path worldRoot = server.getSavePath(WorldSavePath.ROOT).toAbsolutePath().normalize();
 		String worldName = sanitizeFileName(worldRoot.getFileName().toString());
 
@@ -109,9 +118,9 @@ public final class BuildplateExporter {
 				int regionX = (int) (regionKey >> 32);
 				int regionZ = (int) (regionKey & 0xFFFFFFFFL);
 				copyRegion(worldRoot.resolve("region"), regionDir, regionX, regionZ, entry.getValue(), true,
-						unsupportedBlocks, supported);
+						unsupportedBlocks, supported, marker);
 				copyRegion(worldRoot.resolve("entities"), entitiesDir, regionX, regionZ, entry.getValue(), false,
-						unsupportedBlocks, supported);
+						unsupportedBlocks, supported, null);
 			}
 			writeZip(tempDir, zipPath, size, offset, night, previewFile);
 		} finally {
@@ -158,9 +167,13 @@ public final class BuildplateExporter {
 	 * worlds may not have generated an {@code entities} file yet), a valid
 	 * empty region file (8 KiB zeroed header) is written instead so the ZIP
 	 * always contains all eight entries.
+	 *
+	 * @param excludedBlock a block position to rewrite to air in the copied
+	 *                       chunk NBT (the corner barrier marker), or null
 	 */
 	private static void copyRegion(Path sourceDir, Path destDir, int regionX, int regionZ, List<ChunkPos> chunks,
-			boolean scanBlocks, Map<String, Integer> unsupportedBlocks, Set<String> supportedBlocks) throws IOException {
+			boolean scanBlocks, Map<String, Integer> unsupportedBlocks, Set<String> supportedBlocks,
+			@Nullable BlockPos excludedBlock) throws IOException {
 		Files.createDirectories(destDir);
 		String fileName = "r." + regionX + "." + regionZ + ".mca";
 		Path sourceFile = sourceDir.resolve(fileName);
@@ -181,6 +194,10 @@ public final class BuildplateExporter {
 					}
 					// The stream yields plain (already decompressed) chunk NBT.
 					NbtCompound chunkNbt = NbtIo.readCompound(in);
+					if (excludedBlock != null && chunk.x == excludedBlock.getX() >> 4
+							&& chunk.z == excludedBlock.getZ() >> 4) {
+						excludeBlockFromChunk(chunkNbt, excludedBlock);
+					}
 					if (scanBlocks) {
 						scanChunkForUnsupportedBlocks(chunkNbt, unsupportedBlocks, supportedBlocks);
 					}
@@ -190,6 +207,123 @@ public final class BuildplateExporter {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Rewrites one block (the corner barrier marker) to air in the copied chunk
+	 * NBT, so the exported region data — and anything importing it back —
+	 * reproduces the plate without that block. Pure NBT work: the source world
+	 * on disk is never touched (the caller just flushed it with
+	 * {@code saveAll}), and the marker scan ran against that same snapshot, so
+	 * the block is expected to be here; a mismatch is only warned about and
+	 * leaves the chunk unchanged (worst case: the marker travels with the
+	 * export like an ordinary block).
+	 */
+	private static void excludeBlockFromChunk(NbtCompound chunkNbt, BlockPos block) {
+		int sectionY = block.getY() >> 4;
+		NbtList sections = chunkNbt.getList("sections", NbtElement.COMPOUND_TYPE);
+		for (int sectionIndex = 0; sectionIndex < sections.size(); sectionIndex++) {
+			NbtCompound section = sections.getCompound(sectionIndex);
+			if (section.getByte("Y") != sectionY || !section.contains("block_states")) {
+				continue; // Sections holding no blocks cannot hold the marker.
+			}
+			NbtCompound blockStates = section.getCompound("block_states");
+			if (replaceBlockWithAir(blockStates, block)) {
+				ApaceCreatorModClient.LOGGER.info(
+						"Excluded the corner barrier marker at {} from the exported region data",
+						block.toShortString());
+			} else {
+				ApaceCreatorModClient.LOGGER.warn(
+						"Could not exclude the corner barrier marker at {} from the exported chunk NBT; it is exported as an ordinary block",
+						block.toShortString());
+			}
+			return; // The block lives in exactly one section.
+		}
+		ApaceCreatorModClient.LOGGER.warn(
+				"No chunk section found for the corner barrier marker at {}; it is exported as an ordinary block",
+				block.toShortString());
+	}
+
+	/**
+	 * Re-decodes a section's packed palette data, swaps the marker position's
+	 * palette entry to air and re-encodes it. The palette keeps its entries
+	 * (an entry that becomes unused is legal Anvil — the vanilla reader treats
+	 * the palette as a plain lookup table); air is appended to the palette when
+	 * absent, and the bit width then grows if needed, which is why the whole
+	 * data array is re-packed instead of patched in place.
+	 *
+	 * @return whether the block was replaced; false on any structural surprise
+	 */
+	private static boolean replaceBlockWithAir(NbtCompound blockStates, BlockPos block) {
+		NbtList palette = blockStates.getList("palette", NbtElement.COMPOUND_TYPE);
+		int paletteSize = palette.size();
+		if (paletteSize == 0) {
+			return false;
+		}
+
+		int barrierIndex = -1;
+		int airIndex = -1;
+		for (int i = 0; i < paletteSize; i++) {
+			// Palette "Name" is the plain block id; state properties live in "Properties".
+			String id = stripStateSuffix(palette.getCompound(i).getString("Name"));
+			if (CornerBarrierMarker.BARRIER_ID.equals(id)) {
+				barrierIndex = i;
+			} else if (AIR_ID.equals(id)) {
+				airIndex = i;
+			}
+		}
+		if (barrierIndex < 0) {
+			return false; // Marker not on disk in this chunk — snapshot mismatch.
+		}
+
+		// Anvil section voxel index: x fastest, then z, then y.
+		int targetIndex = (block.getY() & 15) << 8 | (block.getZ() & 15) << 4 | (block.getX() & 15);
+
+		// A section whose palette has a single entry stores no data array; every
+		// one of its blocks is palette entry 0. A 4096-block all-barrier section
+		// contradicts the marker precondition (exactly one barrier), so this is
+		// malformed for our purposes — leave it alone.
+		if (paletteSize == 1 || !blockStates.contains("data", NbtElement.LONG_ARRAY_TYPE)) {
+			return false;
+		}
+
+		long[] data = blockStates.getLongArray("data");
+		int bits = Math.max(MIN_PALETTE_BITS, 32 - Integer.numberOfLeadingZeros(paletteSize - 1));
+		int valuesPerLong = 64 / bits;
+		if (targetIndex / valuesPerLong >= data.length) {
+			return false; // Defensive: truncated data array.
+		}
+		long mask = (1L << bits) - 1;
+		int[] entries = new int[SECTION_VOLUME];
+		for (int i = 0; i < SECTION_VOLUME; i++) {
+			int longIndex = i / valuesPerLong;
+			entries[i] = longIndex < data.length
+					? (int) ((data[longIndex] >>> ((i % valuesPerLong) * bits)) & mask)
+					: 0;
+		}
+		if (entries[targetIndex] != barrierIndex) {
+			return false; // Not the barrier here — snapshot mismatch.
+		}
+
+		// Ensure an air palette entry exists (appending may grow the bit width).
+		if (airIndex < 0) {
+			NbtCompound air = new NbtCompound();
+			air.putString("Name", AIR_ID);
+			palette.add(air);
+			airIndex = paletteSize;
+			paletteSize++;
+		}
+		entries[targetIndex] = airIndex;
+
+		int newBits = Math.max(MIN_PALETTE_BITS, 32 - Integer.numberOfLeadingZeros(paletteSize - 1));
+		int newValuesPerLong = 64 / newBits;
+		long newMask = (1L << newBits) - 1;
+		long[] packed = new long[(SECTION_VOLUME + newValuesPerLong - 1) / newValuesPerLong];
+		for (int i = 0; i < SECTION_VOLUME; i++) {
+			packed[i / newValuesPerLong] |= ((long) entries[i] & newMask) << ((i % newValuesPerLong) * newBits);
+		}
+		blockStates.putLongArray("data", packed);
+		return true;
 	}
 
 	/**
