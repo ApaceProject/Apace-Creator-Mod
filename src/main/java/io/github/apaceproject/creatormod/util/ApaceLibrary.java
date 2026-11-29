@@ -29,6 +29,12 @@ import org.jetbrains.annotations.Nullable;
  * with their parsed metadata; a ZIP without valid metadata or missing region
  * files shows as "(invalid)" and cannot be imported.
  *
+ * <p>This class also owns the dedicated exports folder
+ * ({@code .minecraft/Apace-Creator/Exports/}, {@link #getExportsDir()}): the
+ * single place every exported buildplate ZIP is written into, kept as a sibling
+ * of the import library so exported plates never mix with files dropped there
+ * for import.
+ *
  * <p>The ZIP format is the same one the export flow produces and the Apace
  * server consumes: four {@code region/r.X.Z.mca} files, four
  * {@code entities/r.X.Z.mca} files and a root {@code buildplate_metadata.json}
@@ -49,6 +55,18 @@ public final class ApaceLibrary {
 	 * mod never renders absolute file-system paths on screen.
 	 */
 	public static final String DISPLAY_PATH = ".minecraft/" + FOLDER_PATH;
+	/**
+	 * The dedicated exports folder every buildplate export ZIP is written into:
+	 * {@code .minecraft/Apace-Creator/Exports/}, a sibling of the import library
+	 * ({@link #FOLDER_PATH}). Defined once here — {@link BuildplateExporter}
+	 * writes into it and the export screen reveals it.
+	 */
+	public static final String EXPORTS_FOLDER_PATH = "Apace-Creator/Exports";
+	/**
+	 * Short, game-dir-relative form of {@link #EXPORTS_FOLDER_PATH} for UI text —
+	 * the mod never renders absolute file-system paths on screen.
+	 */
+	public static final String EXPORTS_DISPLAY_PATH = ".minecraft/" + EXPORTS_FOLDER_PATH;
 	public static final String METADATA_FILE = "buildplate_metadata.json";
 	/** The eight region files every valid buildplate ZIP must contain. */
 	public static final Set<String> REGION_ENTRIES = Set.of(
@@ -88,6 +106,22 @@ public final class ApaceLibrary {
 			Files.createDirectories(dir);
 		} catch (IOException e) {
 			ApaceCreatorModClient.LOGGER.warn("Could not create the buildplate library folder {}", dir, e);
+		}
+		return dir;
+	}
+
+	/**
+	 * The dedicated exports folder every buildplate export ZIP is written into,
+	 * created on demand — the sibling of the import library folder
+	 * ({@link #getDir()}). The export screen's "Open folder" button reveals
+	 * exactly this folder.
+	 */
+	public static Path getExportsDir() {
+		Path dir = FabricLoader.getInstance().getGameDir().resolve(EXPORTS_FOLDER_PATH);
+		try {
+			Files.createDirectories(dir);
+		} catch (IOException e) {
+			ApaceCreatorModClient.LOGGER.warn("Could not create the buildplate exports folder {}", dir, e);
 		}
 		return dir;
 	}

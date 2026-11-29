@@ -373,11 +373,13 @@ public class PlateExportScreen extends Screen {
 			context.drawCenteredTextWithShadow(this.textRenderer, this.status, centerX, this.statusY(), this.statusColor);
 		}
 		if (this.exportedZip != null) {
-			// Result block: only the file name — no absolute paths in the UI.
-			// The "Open folder" button below reveals the real location.
+			// Result block: the file name and the (game-dir-relative) exports
+			// folder — no absolute paths in the UI. The "Open folder" button
+			// below reveals the real location.
 			String resultName = this.exportedZip.getFileName().toString();
 			context.drawCenteredTextWithShadow(this.textRenderer,
-					Text.literal("Saved as " + resultName), centerX, this.statusY() + 10, HELPER_COLOR);
+					Text.literal("Saved as " + resultName + " in " + ApaceLibrary.EXPORTS_DISPLAY_PATH),
+					centerX, this.statusY() + 10, HELPER_COLOR);
 
 			// The preview.png that went into the ZIP, read back from the file
 			// itself — proof of exactly what was embedded.

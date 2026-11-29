@@ -56,7 +56,7 @@ No releases are published — builds are produced by GitHub Actions on every com
 
 1. **Create** — on the title screen (or in-game) open **Apace Buildplate** → **New singleplayer world…**. On the world creation screen the **Buildplate** world type is preselected; on the **Game** tab, under **Allow Cheats**, pick a **Plate Size** (8×8 Small, 16×16 Medium, 32×32 Adventure) or press **Load Buildplate…** to import an existing buildplate instead, and click **Create New World**. The mod lays out the plate (or places the imported buildplate), sets the border, spawn, time and weather automatically, and greets you with one chat message.
 2. **Build** — treat it like any singleplayer world. Everything placed inside the border ends up in the buildplate.
-3. **Export** — open the game menu (Esc), choose **Apace Buildplate → Export Buildplate (.zip)**. Check the summary, adjust the ground level (Y) or the night flag if needed, and hit **Export Buildplate**. The mod writes an Apace buildplate ZIP (see [Buildplate format](#buildplate-format)), shows its file name and an **Open folder** button that reveals it.
+3. **Export** — open the game menu (Esc), choose **Apace Buildplate → Export Buildplate (.zip)**. Check the summary, adjust the ground level (Y) or the night flag if needed, and hit **Export Buildplate**. The mod writes an Apace buildplate ZIP (see [Buildplate format](#buildplate-format)) into the dedicated exports folder `.minecraft/Apace-Creator/Exports/`, shows its file name and an **Open folder** button that reveals that folder.
 4. **Import** — in the Apace panel, go to **Admin → Import Buildplate** and upload the ZIP. It becomes a template players can pick.
 5. **Play in AR** — grab the buildplate in the Apace app and place it in the real world.
 
@@ -96,6 +96,8 @@ buildplate.zip
 ├── buildplate_metadata.json
 └── preview.png
 ```
+
+Every export lands in the dedicated exports folder `.minecraft/Apace-Creator/Exports/` (created on demand) — the **Open folder** button on the export screen reveals it in your file explorer.
 
 `preview.png` is a 512×512 render of the whole plate, written at export time from a dedicated camera pass (corner view, 30° downward tilt, daytime, the entire plate framed) — not a screenshot of the player's screen. It is optional: consumers that only understand the base format (like the Apace panel importer) drop unknown root entries, and older exports without a preview stay fully valid. The mod's own library and export screens display it as a thumbnail.
 

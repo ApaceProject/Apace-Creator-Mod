@@ -18,7 +18,6 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
 import net.minecraft.nbt.NbtIo;
@@ -50,6 +49,10 @@ import org.jetbrains.annotations.Nullable;
  *       in x and z; the ground surface sits at Y = offset.</li>
  * </ul>
  *
+ * <p>Every export ZIP lands in the dedicated exports folder
+ * {@code .minecraft/Apace-Creator/Exports/} (created on demand) — the single
+ * location defined in {@link ApaceLibrary#getExportsDir()}.
+ *
  * <p>Chunk copying happens on plain {@link RegionFile} handles <em>after</em>
  * the caller forced a save+flush on the server thread, so the files on disk are
  * a consistent snapshot. The heavy file work runs on a worker thread; only the
@@ -65,7 +68,6 @@ public final class BuildplateExporter {
 	/** A fresh Anvil region file is an 8 KiB zeroed offset+timestamp header. */
 	private static final int EMPTY_REGION_FILE_BYTES = 8192;
 	private static final String AIR_ID = "minecraft:air";
-	private static final String OUTPUT_DIR_NAME = "Apace-Creator";
 	private static final int MAX_FILE_NAME_LENGTH = 60;
 
 	private BuildplateExporter() {
@@ -84,8 +86,9 @@ public final class BuildplateExporter {
 		Path worldRoot = server.getSavePath(WorldSavePath.ROOT).toAbsolutePath().normalize();
 		String worldName = sanitizeFileName(worldRoot.getFileName().toString());
 
-		Path outputDir = FabricLoader.getInstance().getGameDir().resolve(OUTPUT_DIR_NAME);
-		Files.createDirectories(outputDir);
+		// Every export ZIP lands in the dedicated exports folder (created on
+		// demand by the accessor) — sibling of the import library folder.
+		Path outputDir = ApaceLibrary.getExportsDir();
 		Path zipPath = outputDir.resolve(worldName + "_" + size + ".zip");
 
 		// Which chunks intersect the plate bounds, grouped by their region file.
