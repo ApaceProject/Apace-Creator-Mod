@@ -335,8 +335,9 @@ public final class BuildplatePreview {
 	/** Hides the pieces of client chrome that would end up inside the grabbed frame. */
 	private static void hideClientChrome(MinecraftClient client, Session s) {
 		s.prevHudHidden = client.options.hudHidden;
-		s.prevRenderHand = GameRendererAccessor.getRenderHand(client.gameRenderer);
-		s.prevBlockOutline = GameRendererAccessor.getBlockOutlineEnabled(client.gameRenderer);
+		GameRendererAccessor gameRendererAccessor = (GameRendererAccessor) client.gameRenderer;
+		s.prevRenderHand = gameRendererAccessor.getRenderHand();
+		s.prevBlockOutline = gameRendererAccessor.getBlockOutlineEnabled();
 		s.prevNoGravity = client.player != null && client.player.hasNoGravity();
 		client.options.hudHidden = true;
 		client.gameRenderer.setRenderHand(false);

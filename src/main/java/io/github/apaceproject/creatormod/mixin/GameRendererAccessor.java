@@ -11,16 +11,19 @@ import org.spongepowered.asm.mixin.gen.Accessor;
  * public, but there is no getter to restore a previous value), and
  * {@code blockOutlineEnabled} gates the targeted-block wireframe drawn inside
  * the world pass.
+ *
+ * <p>Instance-style accessors: Mixin makes the target class implement this
+ * interface at runtime, so call sites cast the renderer instance —
+ * {@code ((GameRendererAccessor) renderer).getRenderHand()}. Static-style
+ * accessors taking the instance as an argument are NOT a Mixin feature;
+ * declaring them crashes mixin application at class load (0.3.4 regression,
+ * fixed here).</p>
  */
 @Mixin(GameRenderer.class)
 public interface GameRendererAccessor {
 	@Accessor("renderHand")
-	static boolean getRenderHand(GameRenderer renderer) {
-		throw new AssertionError();
-	}
+	boolean getRenderHand();
 
 	@Accessor("blockOutlineEnabled")
-	static boolean getBlockOutlineEnabled(GameRenderer renderer) {
-		throw new AssertionError();
-	}
+	boolean getBlockOutlineEnabled();
 }
