@@ -33,7 +33,7 @@ The easiest and fastest way to build Minecraft Earth™ buildplates — a client
 * **Import existing buildplates** — drop Apace buildplate ZIPs into `.minecraft/Apace-Creator/Buildplates/` and pick one on the world creation screen (**Game** tab, "Load Buildplate…" under **Allow Cheats**). The world is created empty and the buildplate — blocks, chests with contents, block entities, mobs and other entities — is placed inside the plate bounds on first launch.
 * **Build with full vanilla tools** — the plate is an ordinary singleplayer world; everything placed inside the plate area becomes part of the buildplate, entities included. Your gamemode is never changed.
 * **One hub, everything Buildplate** — the pause menu (and the title screen) has an **Apace Buildplate** button: it shows the current plate status and leads to the export screen and the buildplate library.
-* **Export from the game menu** — the export screen shows a summary of your plate, lets you tweak the ground level and the night flag, and produces a ZIP in the Apace buildplate format, warning you about blocks Minecraft Earth cannot display.
+* **Export from the game menu** — the export screen shows a summary of your plate, lets you tweak the ground level and the night flag, and produces a ZIP in the Apace buildplate format, warning you about blocks Minecraft Earth cannot display. Every export also embeds a **preview render** of the whole plate (`preview.png` inside the ZIP), shown in the export screen and as thumbnails in the buildplate library.
 * **Client-side only** — works in regular singleplayer; no server-side mod and no Fabric API required.
 
 ## Requirements
@@ -66,16 +66,20 @@ The library folder `.minecraft/Apace-Creator/Buildplates/` collects your buildpl
 
 * Open it from the world creation screen (**Load Buildplate…**) to pick a plate for a new world, or through the **Apace Buildplate** hub (**Open Buildplate library**) to browse what you have.
 * The **Game** tab of the world creation screen also has an **Open Folder** button (under **Load Buildplate…**, only shown for Buildplate worlds) that reveals the library folder in your file explorer.
-* The library screen shows a short `.minecraft/Apace-Creator/Buildplates` hint, every `*.zip` with its plate size, ground level and night flag (or the reason a file is not a valid buildplate), plus **Open folder**, **Refresh**, **Select** and **Back** buttons.
+* The library screen shows a short `.minecraft/Apace-Creator/Buildplates` hint, every `*.zip` with its plate size, ground level and night flag (or the reason a file is not a valid buildplate), plus **Open folder**, **Refresh**, **Select** and **Back** buttons. ZIPs carrying a `preview.png` show its thumbnail next to the name.
 * The **Open folder** button reveals the folder in your file explorer.
 * Files without valid metadata or with missing region files cannot be selected.
 * Files ending in `.buildplate` are accepted as the same ZIP container — exports always come out as `.zip`, which is what the Apace panel imports.
 * Picking a plate on the world creation screen imports it into the new world on first launch — blocks, chests with their contents, block entities, mobs and other entities are placed inside the plate bounds.
 * Imported buildplates should come from the same Minecraft version (1.20.4).
 
+## Recommended: WorldEdit
+
+For larger builds the [WorldEdit](https://enginehub.org/worldedit) mod (Fabric 1.20.4 build) is a great companion inside a Buildplate world: copy, paste, undo and import schematics on your plate, then export it as usual. The plate world is an ordinary singleplayer world, so WorldEdit works without any special setup. WorldEdit blocks are subject to the same Minecraft Earth supported-blocks check at export time.
+
 ## Buildplate format
 
-The exported file is a ZIP archive containing the region and entity files of a standard Anvil world centered on (0, 0) — the four region files that cover the buildplate area — plus a metadata file:
+The exported file is a ZIP archive containing the region and entity files of a standard Anvil world centered on (0, 0) — the four region files that cover the buildplate area — plus a metadata file and a preview image:
 
 ```text
 buildplate.zip
@@ -89,8 +93,11 @@ buildplate.zip
 │   ├── r.-1.0.mca
 │   ├── r.0.-1.mca
 │   └── r.0.0.mca
-└── buildplate_metadata.json
+├── buildplate_metadata.json
+└── preview.png
 ```
+
+`preview.png` is a 512×512 render of the whole plate, written at export time from a dedicated camera pass (corner view, 30° downward tilt, daytime, the entire plate framed) — not a screenshot of the player's screen. It is optional: consumers that only understand the base format (like the Apace panel importer) drop unknown root entries, and older exports without a preview stay fully valid. The mod's own library and export screens display it as a thumbnail.
 
 `buildplate_metadata.json`:
 
