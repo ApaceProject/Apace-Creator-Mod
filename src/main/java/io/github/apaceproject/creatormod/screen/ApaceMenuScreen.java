@@ -24,7 +24,7 @@ import org.jetbrains.annotations.Nullable;
  * "New singleplayer world…" shortcut replaces the in-world flow.
  */
 public class ApaceMenuScreen extends Screen {
-	private static final Text EXPORT_LABEL = Text.literal("Export Buildplate (.zip)");
+	private static final Text EXPORT_LABEL = Text.literal("Export Buildplate (.buildplate)");
 	private static final Text LIBRARY_LABEL = Text.literal("Open Buildplate library");
 	private static final Text WORLDS_LABEL = Text.literal("New singleplayer world…");
 	private static final Text EXPORT_TOOLTIP_NOT_BUILDPLATE = Text.literal(

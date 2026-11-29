@@ -31,34 +31,41 @@ import org.jetbrains.annotations.Nullable;
  *
  * <p>This class also owns the dedicated exports folder
  * ({@code .minecraft/Apace-Creator/Exports/}, {@link #getExportsDir()}): the
- * single place every exported buildplate ZIP is written into, kept as a sibling
- * of the import library so exported plates never mix with files dropped there
- * for import.
+ * single place every exported buildplate file is written into, kept as a
+ * sibling of the import library so exported plates never mix with files dropped
+ * there for import.
  *
- * <p>The ZIP format is the same one the export flow produces and the Apace
- * server consumes: four {@code region/r.X.Z.mca} files, four
- * {@code entities/r.X.Z.mca} files and a root {@code buildplate_metadata.json}
+ * <p>A buildplate file — whichever extension it carries — is a regular ZIP
+ * with the same container format the export flow produces and the Apace server
+ * consumes: four {@code region/r.X.Z.mca} files, four {@code entities/r.X.Z.mca}
+ * files and a root {@code buildplate_metadata.json}
  * ({@code {"version":1,"size":<8|16|32>,"offset":<int>,"night":<bool>}}).
- * Files ending in {@link #ALIAS_EXTENSION} are accepted as the same container
- * — the export flow keeps writing {@code .zip} for Apace panel compatibility.
+ * Exports use {@link #BUILDPLATE_EXTENSION}; files ending in
+ * {@link #ZIP_EXTENSION} are accepted as the same container so older exports
+ * and third-party ZIPs keep importing.
  */
 public final class ApaceLibrary {
 	public static final String FOLDER_PATH = "Apace-Creator/Buildplates";
 	/**
-	 * Library alias extension: a {@code .buildplate} file is the exact same ZIP
-	 * container (checked by content, not by extension) — only the name differs.
-	 * Exports still use {@code .zip}; the Apace panel only accepts that.
+	 * Buildplate extension every export uses: a {@code .buildplate} file is a
+	 * regular ZIP archive with the standard buildplate entries — only the
+	 * name differs from a {@code .zip}.
 	 */
-	public static final String ALIAS_EXTENSION = ".buildplate";
+	public static final String BUILDPLATE_EXTENSION = ".buildplate";
+	/**
+	 * Legacy container extension: a {@code .zip} file is accepted by import as
+	 * the exact same container (checked by content, not by extension).
+	 */
+	public static final String ZIP_EXTENSION = ".zip";
 	/**
 	 * Short, game-dir-relative form of {@link #FOLDER_PATH} for UI text — the
 	 * mod never renders absolute file-system paths on screen.
 	 */
 	public static final String DISPLAY_PATH = ".minecraft/" + FOLDER_PATH;
 	/**
-	 * The dedicated exports folder every buildplate export ZIP is written into:
-	 * {@code .minecraft/Apace-Creator/Exports/}, a sibling of the import library
-	 * ({@link #FOLDER_PATH}). Defined once here — {@link BuildplateExporter}
+	 * The dedicated exports folder every exported buildplate file is written
+	 * into: {@code .minecraft/Apace-Creator/Exports/}, a sibling of the import
+	 * library ({@link #FOLDER_PATH}). Defined once here — {@link BuildplateExporter}
 	 * writes into it and the export screen reveals it.
 	 */
 	public static final String EXPORTS_FOLDER_PATH = "Apace-Creator/Exports";
@@ -68,7 +75,7 @@ public final class ApaceLibrary {
 	 */
 	public static final String EXPORTS_DISPLAY_PATH = ".minecraft/" + EXPORTS_FOLDER_PATH;
 	public static final String METADATA_FILE = "buildplate_metadata.json";
-	/** The eight region files every valid buildplate ZIP must contain. */
+	/** The eight region files every valid buildplate file must contain. */
 	public static final Set<String> REGION_ENTRIES = Set.of(
 			"region/r.-1.-1.mca", "region/r.-1.0.mca", "region/r.0.-1.mca", "region/r.0.0.mca",
 			"entities/r.-1.-1.mca", "entities/r.-1.0.mca", "entities/r.0.-1.mca", "entities/r.0.0.mca");
@@ -111,8 +118,8 @@ public final class ApaceLibrary {
 	}
 
 	/**
-	 * The dedicated exports folder every buildplate export ZIP is written into,
-	 * created on demand — the sibling of the import library folder
+	 * The dedicated exports folder every exported buildplate file is written
+	 * into, created on demand — the sibling of the import library folder
 	 * ({@link #getDir()}). The export screen's "Open folder" button reveals
 	 * exactly this folder.
 	 */
@@ -236,19 +243,19 @@ public final class ApaceLibrary {
 		return entries;
 	}
 
-	/** Whether a file name is a library container: {@code .zip} or {@code .buildplate}. */
+	/** Whether a file name is a library container: {@code .buildplate} or {@code .zip}. */
 	private static boolean isLibraryFile(Path file) {
 		String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
-		return name.endsWith(".zip") || name.endsWith(ALIAS_EXTENSION);
+		return name.endsWith(BUILDPLATE_EXTENSION) || name.endsWith(ZIP_EXTENSION);
 	}
 
 	public static Entry inspect(Path file) {
 		String fileName = file.getFileName().toString();
 		String lowerName = fileName.toLowerCase(Locale.ROOT);
-		String plateName = lowerName.endsWith(".zip")
-				? fileName.substring(0, fileName.length() - 4)
-				: lowerName.endsWith(ALIAS_EXTENSION)
-						? fileName.substring(0, fileName.length() - ALIAS_EXTENSION.length())
+		String plateName = lowerName.endsWith(BUILDPLATE_EXTENSION)
+				? fileName.substring(0, fileName.length() - BUILDPLATE_EXTENSION.length())
+				: lowerName.endsWith(ZIP_EXTENSION)
+						? fileName.substring(0, fileName.length() - ZIP_EXTENSION.length())
 						: fileName;
 		long bytes;
 		try {

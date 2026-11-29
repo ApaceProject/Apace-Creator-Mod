@@ -30,10 +30,14 @@ import net.minecraft.world.storage.RegionFile;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Writes an Apace buildplate ZIP from the current singleplayer world.
+ * Writes an Apace buildplate file ({@code <name>.buildplate} — a regular ZIP)
+ * from the current singleplayer world.
  *
  * <p>Format contract (must match the Apace server importer):
  * <ul>
+ *   <li>The file is a regular ZIP archive named {@code <name>.buildplate}
+ *       (see {@link ApaceLibrary#BUILDPLATE_EXTENSION}); its entries are the
+ *       same ones {@code .zip} exports carried.</li>
  *   <li>Exactly eight Anvil region files: {@code region/r.-1.-1.mca},
  *       {@code region/r.-1.0.mca}, {@code region/r.0.-1.mca}, {@code region/r.0.0.mca}
  *       and the same four under {@code entities/} — those are the region files
@@ -42,20 +46,20 @@ import org.jetbrains.annotations.Nullable;
  *   <li>A root {@code buildplate_metadata.json}:
  *       {@code {"version":1,"size":<8|16|32>,"offset":<int>,"night":<bool>}}.</li>
  *   <li>Optionally a root {@code preview.png} — a 512×512 render of the whole
- *       plate written by {@link BuildplatePreview}. Unknown root entries are
- *       dropped by consumers (the Apace panel importer only reads the region
- *       files and the metadata), so older ZIPs and preview-less exports stay
- *       fully compatible.</li>
+ *       plate written by {@link BuildplatePreview}. The format allows
+ *       additional entries (extra data or future improvements); readers must
+ *       ignore or drop unknown entries, so older ZIPs and preview-less exports
+ *       stay fully compatible.</li>
  *   <li>The plate is centered on (0,0) and spans {@code -size/2 .. size/2-1}
  *       in x and z; the ground surface sits at Y = offset.</li>
  *   <li>When a {@link CornerBarrierMarker corner barrier marker} is placed on
  *       the plate, that barrier block is excluded from the copied region data:
- *       the block becomes air in the exported chunk NBT, so importing the ZIP
+ *       the block becomes air in the exported chunk NBT, so importing the file
  *       back reproduces the plate without it. Without a marker, barrier blocks
  *       are exported like any other block.</li>
  * </ul>
  *
- * <p>Every export ZIP lands in the dedicated exports folder
+ * <p>Every export lands in the dedicated exports folder
  * {@code .minecraft/Apace-Creator/Exports/} (created on demand) — the single
  * location defined in {@link ApaceLibrary#getExportsDir()}.
  *
@@ -95,10 +99,10 @@ public final class BuildplateExporter {
 		Path worldRoot = server.getSavePath(WorldSavePath.ROOT).toAbsolutePath().normalize();
 		String worldName = sanitizeFileName(worldRoot.getFileName().toString());
 
-		// Every export ZIP lands in the dedicated exports folder (created on
+		// Every export lands in the dedicated exports folder (created on
 		// demand by the accessor) — sibling of the import library folder.
 		Path outputDir = ApaceLibrary.getExportsDir();
-		Path zipPath = outputDir.resolve(worldName + "_" + size + ".zip");
+		Path zipPath = outputDir.resolve(worldName + "_" + size + ApaceLibrary.BUILDPLATE_EXTENSION);
 
 		// Which chunks intersect the plate bounds, grouped by their region file.
 		// For all plate sizes this resolves to the chunks (-1..0)x(-1..0), i.e.
@@ -442,7 +446,7 @@ public final class BuildplateExporter {
 	}
 
 	public static String targetFileName(String worldName, int size) {
-		return sanitizeFileName(worldName) + "_" + size + ".zip";
+		return sanitizeFileName(worldName) + "_" + size + ApaceLibrary.BUILDPLATE_EXTENSION;
 	}
 
 	private static String sanitizeFileName(String name) {

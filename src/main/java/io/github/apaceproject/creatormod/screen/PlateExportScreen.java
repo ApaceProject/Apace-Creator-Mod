@@ -54,9 +54,9 @@ public class PlateExportScreen extends Screen {
 	private static final Text WARNING_HEADING = Text.literal("Blocks Minecraft Earth cannot show (they become air):");
 	private static final Text OPEN_FOLDER_LABEL = Text.literal("Open folder");
 	private static final Text SUCCESS_HEADING = Text.literal("Buildplate exported.");
-	/** One line telling the player what the ZIP actually is. */
+	/** One line telling the player what the exported file actually is. */
 	private static final Text ZIP_EXPLANATION = Text.literal(
-			"The ZIP holds the plate terrain, entities, metadata and a preview render — upload it to your Apace server.");
+			"The .buildplate file holds the plate terrain, entities, metadata and a preview render — upload it to your Apace server.");
 
 	/** Readability cap for the unsupported-blocks list. */
 	private static final int MAX_WARNING_ENTRIES = 10;
