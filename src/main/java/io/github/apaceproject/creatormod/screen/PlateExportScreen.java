@@ -2,8 +2,8 @@ package io.github.apaceproject.creatormod.screen;
 
 import io.github.apaceproject.creatormod.ApaceCreatorModClient;
 import io.github.apaceproject.creatormod.ApaceState;
+import io.github.apaceproject.creatormod.util.ApaceLibrary;
 import io.github.apaceproject.creatormod.util.BuildplateExporter;
-import java.awt.Desktop;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -239,20 +239,12 @@ public class PlateExportScreen extends Screen {
 		if (zip == null) {
 			return;
 		}
-		try {
-			if (Desktop.isDesktopSupported()) {
-				Desktop.getDesktop().browse(zip.getParent().toUri());
-			} else {
-				ApaceCreatorModClient.LOGGER.info("Desktop API unavailable; buildplate saved at {}", zip);
-				if (this.openFolderButton != null) {
-					this.openFolderButton.visible = false;
-				}
-			}
-		} catch (Throwable t) {
-			ApaceCreatorModClient.LOGGER.warn("Could not open the output folder", t);
-			if (this.openFolderButton != null) {
-				this.openFolderButton.visible = false;
-			}
+		if (ApaceLibrary.openFolder(zip.getParent())) {
+			return;
+		}
+		// Unsupported or failed — the helper logged the specifics; hide the button.
+		if (this.openFolderButton != null) {
+			this.openFolderButton.visible = false;
 		}
 	}
 

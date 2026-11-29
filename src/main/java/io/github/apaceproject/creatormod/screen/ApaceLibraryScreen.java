@@ -1,9 +1,6 @@
 package io.github.apaceproject.creatormod.screen;
 
-import io.github.apaceproject.creatormod.ApaceCreatorModClient;
 import io.github.apaceproject.creatormod.util.ApaceLibrary;
-import java.awt.Desktop;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.client.MinecraftClient;
@@ -47,8 +44,6 @@ public class ApaceLibraryScreen extends Screen {
 	private final Screen parent;
 	private final boolean hasPendingImport;
 	private final Consumer<ApaceLibrary.@Nullable Entry> onSelect;
-	/** Library folder, resolved once at screen init (not per render frame). */
-	private final Path libraryDir;
 
 	@Nullable
 	private PlateList list;
@@ -65,7 +60,6 @@ public class ApaceLibraryScreen extends Screen {
 		this.parent = parent;
 		this.hasPendingImport = hasPendingImport;
 		this.onSelect = onSelect;
-		this.libraryDir = ApaceLibrary.getDir();
 	}
 
 	@Override
@@ -122,26 +116,19 @@ public class ApaceLibraryScreen extends Screen {
 	}
 
 	private void openFolder() {
-		try {
-			if (Desktop.isDesktopSupported()) {
-				Desktop.getDesktop().browse(this.libraryDir.toUri());
-			} else {
-				ApaceCreatorModClient.LOGGER.info("Desktop API unavailable; buildplate library at {}", this.libraryDir);
-				this.openFolderError = Text.literal("Cannot open folders on this system — the library lives in "
-						+ ApaceLibrary.DISPLAY_PATH + ".");
-				this.refreshOpenFolderButton();
-			}
-		} catch (Throwable t) {
-			ApaceCreatorModClient.LOGGER.warn("Could not open the buildplate library folder", t);
-			this.openFolderError = Text.literal("Could not open the folder (see the log) — it lives in "
-					+ ApaceLibrary.DISPLAY_PATH + ".");
-			this.refreshOpenFolderButton();
+		if (ApaceLibrary.openFolder()) {
+			return;
 		}
+		// Unsupported or failed — the helper logged the specifics; keep the
+		// on-screen hint pointing at the (game-dir-relative) library location.
+		this.openFolderError = Text.literal("Cannot open folders on this system — the library lives in "
+				+ ApaceLibrary.DISPLAY_PATH + ".");
+		this.refreshOpenFolderButton();
 	}
 
 	private void refreshOpenFolderButton() {
 		if (this.openFolderButton != null) {
-			this.openFolderButton.visible = this.openFolderError == null && Desktop.isDesktopSupported();
+			this.openFolderButton.visible = this.openFolderError == null && ApaceLibrary.canOpenFolders();
 		}
 	}
 

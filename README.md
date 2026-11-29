@@ -65,6 +65,7 @@ No releases are published — builds are produced by GitHub Actions on every com
 The library folder `.minecraft/Apace-Creator/Buildplates/` collects your buildplate ZIPs:
 
 * Open it from the world creation screen (**Load Buildplate…**) to pick a plate for a new world, or through the **Apace Buildplate** hub (**Open Buildplate library**) to browse what you have.
+* The **Game** tab of the world creation screen also has an **Open Folder** button (under **Load Buildplate…**, only shown for Buildplate worlds) that reveals the library folder in your file explorer.
 * The library screen shows a short `.minecraft/Apace-Creator/Buildplates` hint, every `*.zip` with its plate size, ground level and night flag (or the reason a file is not a valid buildplate), plus **Open folder**, **Refresh**, **Select** and **Back** buttons.
 * The **Open folder** button reveals the folder in your file explorer.
 * Files without valid metadata or with missing region files cannot be selected.

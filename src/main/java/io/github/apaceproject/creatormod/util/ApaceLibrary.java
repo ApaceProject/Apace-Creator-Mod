@@ -3,6 +3,7 @@ package io.github.apaceproject.creatormod.util;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.apaceproject.creatormod.ApaceCreatorModClient;
+import java.awt.Desktop;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -88,6 +89,49 @@ public final class ApaceLibrary {
 			ApaceCreatorModClient.LOGGER.warn("Could not create the buildplate library folder {}", dir, e);
 		}
 		return dir;
+	}
+
+	/**
+	 * Whether "Open folder" buttons can work on this system: the AWT Desktop API
+	 * must be present (it is missing on headless JVMs and stripped in some
+	 * launchers) and must support the browse action. Callers hide their button
+	 * when this returns {@code false}.
+	 */
+	public static boolean canOpenFolders() {
+		try {
+			return Desktop.isDesktopSupported()
+					&& Desktop.getDesktop().isSupported(Desktop.Action.BROWSE);
+		} catch (Throwable t) {
+			ApaceCreatorModClient.LOGGER.info("AWT Desktop API unavailable", t);
+			return false;
+		}
+	}
+
+	/** Opens the buildplate library folder in the system file manager. */
+	public static boolean openFolder() {
+		return openFolder(getDir());
+	}
+
+	/**
+	 * Opens the given folder in the system file manager via the AWT Desktop API
+	 * — the one implementation behind every "Open folder" button in the mod.
+	 *
+	 * @return {@code true} when the file manager was opened; {@code false} when
+	 *         unsupported (already logged at info) or the browse call failed
+	 *         (already logged with the cause) — callers just hide the button.
+	 */
+	public static boolean openFolder(Path dir) {
+		if (!canOpenFolders()) {
+			ApaceCreatorModClient.LOGGER.info("Cannot open folders on this system; folder at {}", dir);
+			return false;
+		}
+		try {
+			Desktop.getDesktop().browse(dir.toUri());
+			return true;
+		} catch (Throwable t) {
+			ApaceCreatorModClient.LOGGER.warn("Could not open the folder {}", dir, t);
+			return false;
+		}
 	}
 
 	/** Lists the *.zip and *.buildplate files in the library, sorted by file name. */
