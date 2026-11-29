@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.apaceproject.creatormod.ApaceCreatorModClient;
 import java.awt.Desktop;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -92,12 +93,18 @@ public final class ApaceLibrary {
 	}
 
 	/**
-	 * Whether "Open folder" buttons can work on this system: the AWT Desktop API
-	 * must be present (it is missing on headless JVMs and stripped in some
-	 * launchers) and must support the browse action. Callers hide their button
-	 * when this returns {@code false}.
+	 * Whether "Open folder" buttons can work on this system. Prefers the
+	 * system's own opener ({@code explorer}/{@code open}/{@code xdg-open} on
+	 * PATH) because the AWT Desktop API's browse action is unreliable on
+	 * Linux launchers: flatpak sandboxes (Modrinth App) ship JVMs without the
+	 * GTK peer, so {@code Desktop.Action.BROWSE} reports unsupported and the
+	 * buttons stayed hidden forever — the 0.3.5-and-earlier bug. Callers hide
+	 * their button when this returns {@code false}.
 	 */
 	public static boolean canOpenFolders() {
+		if (findSystemOpener() != null) {
+			return true;
+		}
 		try {
 			return Desktop.isDesktopSupported()
 					&& Desktop.getDesktop().isSupported(Desktop.Action.BROWSE);
@@ -113,25 +120,68 @@ public final class ApaceLibrary {
 	}
 
 	/**
-	 * Opens the given folder in the system file manager via the AWT Desktop API
-	 * — the one implementation behind every "Open folder" button in the mod.
+	 * Opens the given folder in the system file manager — the one
+	 * implementation behind every "Open folder" button in the mod. Tries the
+	 * system opener first (works inside flatpak sandboxes, where
+	 * {@code xdg-open} routes through the desktop portal), falling back to the
+	 * AWT Desktop API.
 	 *
 	 * @return {@code true} when the file manager was opened; {@code false} when
-	 *         unsupported (already logged at info) or the browse call failed
+	 *         unsupported (already logged at info) or every opener failed
 	 *         (already logged with the cause) — callers just hide the button.
 	 */
 	public static boolean openFolder(Path dir) {
-		if (!canOpenFolders()) {
-			ApaceCreatorModClient.LOGGER.info("Cannot open folders on this system; folder at {}", dir);
-			return false;
+		String opener = findSystemOpener();
+		if (opener != null) {
+			try {
+				new ProcessBuilder(opener, dir.toAbsolutePath().toString()).start();
+				return true;
+			} catch (IOException e) {
+				ApaceCreatorModClient.LOGGER.warn("System opener {} failed for {}", opener, dir, e);
+			}
 		}
 		try {
-			Desktop.getDesktop().browse(dir.toUri());
-			return true;
+			if (Desktop.isDesktopSupported()
+					&& Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+				Desktop.getDesktop().browse(dir.toUri());
+				return true;
+			}
 		} catch (Throwable t) {
-			ApaceCreatorModClient.LOGGER.warn("Could not open the folder {}", dir, t);
+			ApaceCreatorModClient.LOGGER.warn("AWT browse failed for {}", dir, t);
+		}
+		ApaceCreatorModClient.LOGGER.info("Cannot open folders on this system; folder at {}", dir);
+		return false;
+	}
+
+	/**
+	 * The system's folder-opener command for this OS, or {@code null} when
+	 * none found on PATH. Checked with a filesystem scan (no process spawn) so
+	 * it is safe to call from UI code on every screen refresh.
+	 */
+	@Nullable
+	private static String findSystemOpener() {
+		String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+		if (os.contains("win")) {
+			return "explorer";
+		}
+		if (os.contains("mac") || os.contains("darwin")) {
+			return "open";
+		}
+		return commandOnPath("xdg-open") ? "xdg-open" : null;
+	}
+
+	/** Whether the given command exists and is executable somewhere on PATH. */
+	private static boolean commandOnPath(String command) {
+		String path = System.getenv("PATH");
+		if (path == null || path.isBlank()) {
 			return false;
 		}
+		for (String dir : path.split(File.pathSeparator)) {
+			if (Files.isExecutable(Path.of(dir, command))) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Lists the *.zip and *.buildplate files in the library, sorted by file name. */
