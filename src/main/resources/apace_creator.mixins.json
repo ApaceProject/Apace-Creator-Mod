@@ -12,7 +12,9 @@
 		"WorldCreatorMixin",
 		"WorldCreatorWorldTypeMixin",
 		"IntegratedServerMixin",
-		"PlayerManagerMixin"
+		"PlayerManagerMixin",
+		"GameRendererMixin",
+		"GameRendererAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

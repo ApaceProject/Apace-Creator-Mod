@@ -4,11 +4,15 @@ import io.github.apaceproject.creatormod.ApaceCreatorModClient;
 import io.github.apaceproject.creatormod.ApaceState;
 import io.github.apaceproject.creatormod.util.ApaceLibrary;
 import io.github.apaceproject.creatormod.util.BuildplateExporter;
+import io.github.apaceproject.creatormod.util.BuildplatePreview;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.UUID;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -16,10 +20,12 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.CheckboxWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.screen.ScreenTexts;
 import net.minecraft.text.Text;
 import net.minecraft.util.Util;
 import net.minecraft.util.WorldSavePath;
+import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -28,8 +34,10 @@ import org.jetbrains.annotations.Nullable;
  * where it landed.
  *
  * <p>The export sequence runs {@code server.saveAll(false, true, false)} on the
- * server thread (so all chunks are flushed to disk) and then performs the
- * heavy region file copying on a worker thread, keeping this screen responsive.
+ * server thread (so all chunks are flushed to disk), renders a {@code preview.png}
+ * of the whole plate (see {@code BuildplatePreview} — a dedicated camera render,
+ * never a screenshot of the player's screen), and then performs the heavy region
+ * file copying on a worker thread, keeping this screen responsive.
  */
 public class PlateExportScreen extends Screen {
 	private static final Text OFFSET_LABEL = Text.literal("Ground surface Y:");
@@ -171,7 +179,13 @@ public class PlateExportScreen extends Screen {
 		}
 	}
 
-	/** Full export sequence: save+flush on the server thread, copy on a worker thread. */
+	/**
+	 * Full export sequence: save+flush on the server thread, then a preview
+	 * render of the plate ({@link BuildplatePreview} — teleport the camera,
+	 * wait for chunk streaming, grab, crop, restore everything) and the heavy
+	 * region file copying on a worker thread. The preview never fails the
+	 * export: any error only means the ZIP is written without preview.png.
+	 */
 	private void export() {
 		if (this.exporting || !this.offsetValid) {
 			return;
@@ -179,6 +193,30 @@ public class PlateExportScreen extends Screen {
 		final int size = this.state.size();
 		final int offset = this.exportOffset;
 		final boolean night = this.night;
+
+		// Preview camera constants captured on the render thread, before
+		// anything moves (the server task needs them to frame the plate).
+		final UUID playerId;
+		final BuildplatePreview.RenderSetup renderSetup;
+		if (this.client != null && this.client.player != null) {
+			playerId = this.client.player.getUuid();
+			renderSetup = new BuildplatePreview.RenderSetup(this.client.player.getStandingEyeHeight(),
+					this.client.options.getFov().getValue(),
+					this.client.getFramebuffer().textureWidth,
+					this.client.getFramebuffer().textureHeight);
+		} else {
+			playerId = null;
+			renderSetup = BuildplatePreview.RenderSetup.FALLBACK;
+		}
+		// Temp file the preview render writes to before the ZIP embeds it.
+		Path previewFile = null;
+		try {
+			previewFile = Files.createTempFile("apace-creator-preview", ".png");
+		} catch (IOException e) {
+			ApaceCreatorModClient.LOGGER.warn(
+					"Could not create the preview temp file; exporting without preview.png", e);
+		}
+		final Path previewPath = previewFile;
 
 		this.exporting = true;
 		if (this.exportButton != null) {
@@ -200,19 +238,62 @@ public class PlateExportScreen extends Screen {
 				this.server.saveAll(false, true, false);
 			} catch (Exception e) {
 				ApaceCreatorModClient.LOGGER.error("World save before buildplate export failed", e);
+				this.deletePreviewQuietly(previewPath);
 				this.executor.execute(() -> this.onExportFailed(e.toString()));
 				return;
 			}
-			Util.getMainWorkerExecutor().execute(() -> {
+			BuildplatePreview.Session session = null;
+			if (previewPath != null) {
+				// Arm the preview capture on the server thread (player
+				// teleport + daytime + border). Never fails the export.
 				try {
-					BuildplateExporter.Result result = BuildplateExporter.export(this.server, size, offset, night);
+					ServerWorld overworld = this.server.getWorld(World.OVERWORLD);
+					if (overworld != null) {
+						int topY = BuildplatePreview.scanTopY(overworld, size);
+						session = BuildplatePreview.begin(this.server, playerId, size, offset, topY,
+								renderSetup, previewPath);
+					}
+				} catch (Throwable t) {
+					ApaceCreatorModClient.LOGGER.warn(
+							"Preview capture setup failed; exporting without preview.png", t);
+					session = null;
+				}
+			}
+			final BuildplatePreview.Session sessionFinal = session;
+			Util.getMainWorkerExecutor().execute(() -> {
+				Path preview = null;
+				try {
+					if (sessionFinal != null) {
+						// Waits for the render-thread grab (or times out), and
+						// restores player/time/weather/border either way.
+						BuildplatePreview.await(sessionFinal);
+						if (sessionFinal.isPreviewWritten()) {
+							preview = previewPath;
+						}
+					}
+					BuildplateExporter.Result result = BuildplateExporter.export(this.server, size, offset,
+							night, preview);
 					this.executor.execute(() -> this.onExportSucceeded(result));
 				} catch (Exception e) {
 					ApaceCreatorModClient.LOGGER.error("Buildplate export failed", e);
 					this.executor.execute(() -> this.onExportFailed(e.toString()));
+				} finally {
+					this.deletePreviewQuietly(previewPath);
 				}
 			});
 		});
+	}
+
+	/** Deletes the preview temp file, ignoring absence and IO errors (best effort). */
+	private void deletePreviewQuietly(@Nullable Path previewPath) {
+		if (previewPath == null) {
+			return;
+		}
+		try {
+			Files.deleteIfExists(previewPath);
+		} catch (IOException e) {
+			ApaceCreatorModClient.LOGGER.warn("Could not delete the preview temp file {}", previewPath, e);
+		}
 	}
 
 	private void onExportSucceeded(BuildplateExporter.Result result) {

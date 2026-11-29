@@ -27,6 +27,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.storage.RegionFile;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Writes an Apace buildplate ZIP from the current singleplayer world.
@@ -40,6 +41,11 @@ import net.minecraft.world.storage.RegionFile;
  *       (8/16/32) lives.</li>
  *   <li>A root {@code buildplate_metadata.json}:
  *       {@code {"version":1,"size":<8|16|32>,"offset":<int>,"night":<bool>}}.</li>
+ *   <li>Optionally a root {@code preview.png} — a 512×512 render of the whole
+ *       plate written by {@link BuildplatePreview}. Unknown root entries are
+ *       dropped by consumers (the Apace panel importer only reads the region
+ *       files and the metadata), so older ZIPs and preview-less exports stay
+ *       fully compatible.</li>
  *   <li>The plate is centered on (0,0) and spans {@code -size/2 .. size/2-1}
  *       in x and z; the ground surface sits at Y = offset.</li>
  * </ul>
@@ -66,11 +72,15 @@ public final class BuildplateExporter {
 	}
 
 	/**
-	 * @param size   plate edge length (8, 16 or 32), from the world's {@link io.github.apaceproject.creatormod.ApaceState}
-	 * @param offset ground surface Y written into the metadata
-	 * @param night  whether the buildplate plays at night
+	 * @param size        plate edge length (8, 16 or 32), from the world's {@link io.github.apaceproject.creatormod.ApaceState}
+	 * @param offset      ground surface Y written into the metadata
+	 * @param night       whether the buildplate plays at night
+	 * @param previewFile a finished {@code preview.png} to embed at the ZIP
+	 *                    root (see {@link BuildplatePreview}); null or an
+	 *                    unreadable path simply exports without a preview
 	 */
-	public static Result export(MinecraftServer server, int size, int offset, boolean night) throws IOException {
+	public static Result export(MinecraftServer server, int size, int offset, boolean night,
+			@Nullable Path previewFile) throws IOException {
 		Path worldRoot = server.getSavePath(WorldSavePath.ROOT).toAbsolutePath().normalize();
 		String worldName = sanitizeFileName(worldRoot.getFileName().toString());
 
@@ -100,7 +110,7 @@ public final class BuildplateExporter {
 				copyRegion(worldRoot.resolve("entities"), entitiesDir, regionX, regionZ, entry.getValue(), false,
 						unsupportedBlocks, supported);
 			}
-			writeZip(tempDir, zipPath, size, offset, night);
+			writeZip(tempDir, zipPath, size, offset, night, previewFile);
 		} finally {
 			deleteRecursively(tempDir);
 		}
@@ -251,8 +261,9 @@ public final class BuildplateExporter {
 		return bracket < 0 ? id : id.substring(0, bracket);
 	}
 
-	/** Packs the prepared region files plus the metadata JSON into the final ZIP. */
-	private static void writeZip(Path tempDir, Path zipPath, int size, int offset, boolean night) throws IOException {
+	/** Packs the prepared region files plus the metadata JSON (and the optional preview) into the final ZIP. */
+	private static void writeZip(Path tempDir, Path zipPath, int size, int offset, boolean night,
+			@Nullable Path previewFile) throws IOException {
 		Path regionDir = tempDir.resolve("region");
 		Path entitiesDir = tempDir.resolve("entities");
 		try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(zipPath), StandardCharsets.UTF_8)) {
@@ -267,6 +278,13 @@ public final class BuildplateExporter {
 			zip.putNextEntry(new ZipEntry("buildplate_metadata.json"));
 			zip.write(metadataJson(size, offset, night).getBytes(StandardCharsets.UTF_8));
 			zip.closeEntry();
+			if (previewFile != null && Files.isRegularFile(previewFile) && Files.size(previewFile) > 0) {
+				zip.putNextEntry(new ZipEntry(BuildplatePreview.ZIP_ENTRY));
+				try (InputStream in = Files.newInputStream(previewFile)) {
+					in.transferTo(zip);
+				}
+				zip.closeEntry();
+			}
 		}
 	}
 
