@@ -70,6 +70,14 @@ import org.jetbrains.annotations.Nullable;
  * is read and stored in the new world's {@link AdventureState} — its rules are
  * the fallback when playtesting an imported plate with
  * {@code /adventure start}, and a re-export embeds it again.
+ *
+ * <p>Region entries come in two halves: the clean playable plate
+ * ({@code region/}, {@code entities/}) and the authoring copy the mod's own
+ * exports carry ({@code authoring/region/}, {@code authoring/entities/} — the
+ * plate as built, command blocks and placed chest intact). The import
+ * <b>prefers the authoring part</b> when it exists, so an exported plate
+ * re-imports with all authoring intact; older files without it fall back to
+ * the clean part unchanged.
  */
 public final class BuildplateImport {
 	/** Blocks in one 16x16x16 chunk section. */
@@ -206,10 +214,17 @@ public final class BuildplateImport {
 				entities, adventure);
 	}
 
-	private static void extractRegionEntries(ZipFile zip, String sourceDirName, Path destDir) throws IOException {
+	/**
+	 * Copies one region folder's four region files out of the ZIP, preferring
+	 * the {@code authoring/} copy of each file when the ZIP carries one (the
+	 * plate as built) and falling back to the clean root-level entry otherwise
+	 * (older exports without an authoring part).
+	 */
+	// Package-private so the authoring preference is unit-testable.
+	static void extractRegionEntries(ZipFile zip, String sourceDirName, Path destDir) throws IOException {
 		Files.createDirectories(destDir);
 		for (String fileName : REGION_FILE_NAMES) {
-			ZipEntry entry = zip.getEntry(sourceDirName + "/" + fileName);
+			ZipEntry entry = preferredRegionEntry(zip, sourceDirName, fileName);
 			if (entry == null) {
 				throw new IOException("Buildplate ZIP is missing " + sourceDirName + "/" + fileName);
 			}
@@ -217,6 +232,15 @@ public final class BuildplateImport {
 				Files.copy(in, destDir.resolve(fileName));
 			}
 		}
+	}
+
+	/**
+	 * The entry to import for one region file: {@code authoring/<dir>/<file>}
+	 * when present, else the clean {@code <dir>/<file>}, else null.
+	 */
+	static @Nullable ZipEntry preferredRegionEntry(ZipFile zip, String sourceDirName, String fileName) {
+		ZipEntry authoring = zip.getEntry("authoring/" + sourceDirName + "/" + fileName);
+		return authoring != null ? authoring : zip.getEntry(sourceDirName + "/" + fileName);
 	}
 
 	/**

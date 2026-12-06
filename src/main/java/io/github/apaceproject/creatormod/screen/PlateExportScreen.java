@@ -58,10 +58,10 @@ public class PlateExportScreen extends Screen {
 	private static final Text SUCCESS_HEADING = Text.literal("Buildplate exported.");
 	/** One line telling the player what the exported file actually is. */
 	private static final Text ZIP_EXPLANATION = Text.literal(
-			"The .buildplate file holds the plate terrain, entities, metadata, an optional adventure and a preview render — upload it to your Apace server.");
+			"The .buildplate file holds the playable plate, an authoring part for re-importing it here, metadata, an optional adventure and a preview render — upload it to your Apace server.");
 	/** One line summarizing the adventure that went into the ZIP. */
 	private static final Text ADVENTURE_NONE_TEXT = Text.literal(
-			"No adventure embedded — place adventure command blocks or use /adventure set (docs/adventures.md).");
+			"No adventure embedded — place a chest and adventure command blocks (docs/adventures.md).");
 
 	/** Readability cap for the unsupported-blocks list. */
 	private static final int MAX_WARNING_ENTRIES = 10;

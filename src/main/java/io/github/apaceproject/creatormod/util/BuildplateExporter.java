@@ -46,7 +46,17 @@ import org.jetbrains.annotations.Nullable;
  *       {@code region/r.-1.0.mca}, {@code region/r.0.-1.mca}, {@code region/r.0.0.mca}
  *       and the same four under {@code entities/} — those are the region files
  *       covering chunks -1..0 on both axes, which is where every plate size
- *       (8/16/32) lives.</li>
+ *       (8/16/32) lives. This is the <b>clean playable plate</b>: command
+ *       blocks stripped to air, the chest cell forced to its carrier, NoAI
+ *       removed — the part the Apace panel imports to play.</li>
+ *   <li>The same eight region files again under {@code authoring/region/} and
+ *       {@code authoring/entities/}: the plate <b>exactly as built</b> (command
+ *       blocks with their NBT untouched, corner marker barrier and the placed
+ *       chest included) — the part the creator's own importer prefers, so an
+ *       exported plate re-imports in the mod with all authoring intact.
+ *       Readers that do not know the authoring part (the Apace panel, older
+ *       mod versions) simply drop those unknown entries and read the clean
+ *       part, so the two-part layout is fully backward compatible.</li>
  *   <li>A root {@code buildplate_metadata.json}:
  *       {@code {"version":1,"size":<8|16|32>,"offset":<int>,"night":<bool>}}.</li>
  *   <li>Optionally a root {@code preview.png} — a 512×512 render of the whole
@@ -58,12 +68,13 @@ import org.jetbrains.annotations.Nullable;
  *       {@link AdventureJson#ZIP_ENTRY}) when an adventure is authored on the
  *       plate: the full adventure definition (name, author, rarity, chest,
  *       start actions, trigger rules). The authoring command blocks are an
- *       authoring tool only and never travel: the copied region data is
- *       rewritten with every command block inside the plate turned to air and
- *       its block entity dropped (see {@link RegionNbtRewrite}), and the
- *       adventure chest cell is forced to its {@code carrier} block, so
+ *       authoring tool only and never travel in the clean part: its region
+ *       data is rewritten with every command block inside the plate turned to
+ *       air and its block entity dropped (see {@link RegionNbtRewrite}), and
+ *       the adventure chest cell is forced to its {@code carrier} block, so
  *       anything importing the file reproduces the playable plate without the
- *       authoring scaffolding.</li>
+ *       authoring scaffolding (the untouched blocks live on in the
+ *       {@code authoring/} part only).</li>
  *   <li>Entity region files are copied with every {@code NoAI} flag removed
  *       (see {@link #stripNoAi}): the mob freeze is runtime-only and never
  *       writes NBT, so this only affects mobs that carry {@code NoAI} from the
@@ -72,10 +83,11 @@ import org.jetbrains.annotations.Nullable;
  *   <li>The plate is centered on (0,0) and spans {@code -size/2 .. size/2-1}
  *       in x and z; the ground surface sits at Y = offset.</li>
  *   <li>When a {@link CornerBarrierMarker corner barrier marker} is placed on
- *       the plate, that barrier block is excluded from the copied region data:
+ *       the plate, that barrier block is excluded from the clean region data:
  *       the block becomes air in the exported chunk NBT, so importing the file
  *       back reproduces the plate without it. Without a marker, barrier blocks
- *       are exported like any other block.</li>
+ *       are exported like any other block. (The authoring part carries the
+ *       marker either way — it reproduces the plate exactly as built.)</li>
  * </ul>
  *
  * <p>Every export lands in the dedicated exports folder
@@ -147,9 +159,18 @@ public final class BuildplateExporter {
 		// The adventure JSON is plain text, so it can be serialized before the
 		// region copying starts (the spec is immutable data).
 		String adventureJson = adventure == null ? null : AdventureJson.write(adventure);
+		// The clean plate (region/ + entities/): command blocks stripped, chest
+		// cell forced to the carrier, NoAI removed — what the Apace panel
+		// imports to play the plate.
+		// The authoring part (authoring/region/ + authoring/entities/): the
+		// plate exactly as built (command blocks with their NBT, corner marker,
+		// the placed chest) — what the creator's own importer prefers, so an
+		// exported plate re-imports here with all authoring intact.
 		try {
 			Path regionDir = tempDir.resolve("region");
 			Path entitiesDir = tempDir.resolve("entities");
+			Path authoringRegionDir = tempDir.resolve("authoring").resolve("region");
+			Path authoringEntitiesDir = tempDir.resolve("authoring").resolve("entities");
 			for (Map.Entry<Long, List<ChunkPos>> entry : chunksPerRegion.entrySet()) {
 				long regionKey = entry.getKey();
 				int regionX = (int) (regionKey >> 32);
@@ -158,6 +179,10 @@ public final class BuildplateExporter {
 						unsupportedBlocks, supported, marker, false, adventure, commandBlocks);
 				noAiStripped += copyRegion(worldRoot.resolve("entities"), entitiesDir, regionX, regionZ, entry.getValue(),
 						false, unsupportedBlocks, supported, null, true, null, List.of());
+				copyRegion(worldRoot.resolve("region"), authoringRegionDir, regionX, regionZ, entry.getValue(),
+						false, unsupportedBlocks, supported, null, false, null, List.of());
+				copyRegion(worldRoot.resolve("entities"), authoringEntitiesDir, regionX, regionZ, entry.getValue(),
+						false, unsupportedBlocks, supported, null, false, null, List.of());
 			}
 			writeZip(tempDir, zipPath, size, offset, night, previewFile, adventureJson);
 		} finally {
@@ -529,12 +554,20 @@ public final class BuildplateExporter {
 		return bracket < 0 ? id : id.substring(0, bracket);
 	}
 
-	/** Packs the prepared region files plus the metadata JSON, the optional adventure JSON and the optional preview into the final ZIP. */
+	/**
+	 * Packs the prepared region files — both parts: the clean playable plate
+	 * ({@code region/}, {@code entities/}) and the authoring copy
+	 * ({@code authoring/region/}, {@code authoring/entities/}) — plus the
+	 * metadata JSON, the optional adventure JSON and the optional preview into
+	 * the final ZIP.
+	 */
 	// Package-private so the adventure.json embedding can be tested against real ZIPs.
 	static void writeZip(Path tempDir, Path zipPath, int size, int offset, boolean night,
 			@Nullable Path previewFile, @Nullable String adventureJson) throws IOException {
 		Path regionDir = tempDir.resolve("region");
 		Path entitiesDir = tempDir.resolve("entities");
+		Path authoringRegionDir = tempDir.resolve("authoring").resolve("region");
+		Path authoringEntitiesDir = tempDir.resolve("authoring").resolve("entities");
 		try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(zipPath), StandardCharsets.UTF_8)) {
 			int[] regions = {-1, 0};
 			for (int regionX : regions) {
@@ -542,6 +575,8 @@ public final class BuildplateExporter {
 					String fileName = "r." + regionX + "." + regionZ + ".mca";
 					putFile(zip, regionDir.resolve(fileName), "region/" + fileName);
 					putFile(zip, entitiesDir.resolve(fileName), "entities/" + fileName);
+					putFile(zip, authoringRegionDir.resolve(fileName), "authoring/region/" + fileName);
+					putFile(zip, authoringEntitiesDir.resolve(fileName), "authoring/entities/" + fileName);
 				}
 			}
 			zip.putNextEntry(new ZipEntry("buildplate_metadata.json"));

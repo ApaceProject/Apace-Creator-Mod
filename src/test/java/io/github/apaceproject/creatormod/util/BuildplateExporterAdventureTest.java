@@ -56,6 +56,7 @@ class BuildplateExporterAdventureTest {
 	// author marks it with /adventure set chest while looking at it).
 	private static final BlockPos COMMAND_BLOCK = new BlockPos(-3, 64, -3);
 	private static final BlockPos CHEST = new BlockPos(-2, 64, -2);
+	private static final BlockPos MARKER = new BlockPos(-4, 64, -4);
 
 	/** The shared "The Lever Cellar" spec (also used by the import-side test). */
 	static AdventureSpec leverCellarSpec() {
@@ -83,18 +84,20 @@ class BuildplateExporterAdventureTest {
 		voxels.put(voxel(-3, 64, -3), 1); // command block (authoring)
 		voxels.put(voxel(-2, 64, -2), 2); // the chest as the author placed it
 		voxels.put(voxel(-1, 64, -1), 3); // stone floor
+		voxels.put(voxel(-4, 64, -4), 4); // corner barrier marker
 		NbtCompound chunkNbt = new NbtCompound();
 		NbtCompound section = new NbtCompound();
 		section.putByte("Y", (byte) 4);
 		NbtCompound blockStates = new NbtCompound();
 		NbtList palette = new NbtList();
-		for (String id : List.of(AIR, "minecraft:command_block", "minecraft:chest", "minecraft:stone")) {
+		for (String id : List.of(AIR, "minecraft:command_block", "minecraft:chest", "minecraft:stone",
+				"minecraft:barrier")) {
 			NbtCompound entry = new NbtCompound();
 			entry.putString("Name", id);
 			palette.add(entry);
 		}
 		blockStates.put("palette", palette);
-		int bits = Math.max(MIN_PALETTE_BITS, 32 - Integer.numberOfLeadingZeros(4 - 1));
+		int bits = Math.max(MIN_PALETTE_BITS, 32 - Integer.numberOfLeadingZeros(5 - 1));
 		int valuesPerLong = 64 / bits;
 		long mask = (1L << bits) - 1;
 		int[] entries = new int[SECTION_VOLUME];
@@ -115,6 +118,8 @@ class BuildplateExporterAdventureTest {
 		commandEntity.putInt("x", COMMAND_BLOCK.getX());
 		commandEntity.putInt("y", COMMAND_BLOCK.getY());
 		commandEntity.putInt("z", COMMAND_BLOCK.getZ());
+		commandEntity.putString("Command",
+				"adventure trigger when block.is(-3 64 -3, minecraft:lever[powered=true]) then chest.appear()");
 		blockEntities.add(commandEntity);
 		NbtCompound chestEntity = new NbtCompound();
 		chestEntity.putString("id", "minecraft:chest");
@@ -222,11 +227,46 @@ class BuildplateExporterAdventureTest {
 		assertTrue(hasBlockEntity(copied, CHEST.getX(), CHEST.getY(), CHEST.getZ()));
 	}
 
+	@Test
+	void copyRegionVerbatimKeepsTheAuthoredCommandBlocksMarkerAndChest(@TempDir Path tempDir) throws IOException {
+		Path sourceDir = tempDir.resolve("source-region");
+		Path destDir = tempDir.resolve("authoring-region");
+		writeChunk(sourceDir, "r.-1.-1.mca", new ChunkPos(-1, -1), leverCellarChunk());
+
+		// The authoring part of the export: no rewriting at all — no
+		// command-block stripping, no chest carrier, no marker exclusion, no
+		// NoAI strip. The plate travels exactly as built, for re-import in
+		// the mod and further editing.
+		BuildplateExporter.copyRegion(sourceDir, destDir, -1, -1, List.of(new ChunkPos(-1, -1)), false,
+				new TreeMap<>(), SUPPORTED, null, false, null, List.of());
+
+		NbtCompound copied = readChunk(destDir, "r.-1.-1.mca", new ChunkPos(-1, -1));
+		assertEquals("minecraft:command_block", blockAt(copied, COMMAND_BLOCK), "command blocks stay");
+		assertEquals("adventure trigger when block.is(-3 64 -3, minecraft:lever[powered=true]) then chest.appear()",
+				commandBlockEntityCommand(copied, COMMAND_BLOCK), "with their command NBT untouched");
+		assertEquals("minecraft:chest", blockAt(copied, CHEST), "the placed chest stays as placed");
+		assertTrue(hasBlockEntity(copied, CHEST.getX(), CHEST.getY(), CHEST.getZ()), "chest and all");
+		assertEquals("minecraft:barrier", blockAt(copied, MARKER), "the corner barrier marker stays");
+		assertEquals("minecraft:stone", blockAt(copied, new BlockPos(-1, 64, -1)), "the plate survives");
+	}
+
+	/** The "Command" tag of the command block entity at the position, or null. */
+	private static String commandBlockEntityCommand(NbtCompound chunkNbt, BlockPos pos) {
+		NbtList blockEntities = chunkNbt.getList("block_entities", NbtElement.COMPOUND_TYPE);
+		for (int i = 0; i < blockEntities.size(); i++) {
+			NbtCompound be = blockEntities.getCompound(i);
+			if (be.getInt("x") == pos.getX() && be.getInt("y") == pos.getY() && be.getInt("z") == pos.getZ()) {
+				return be.getString("Command");
+			}
+		}
+		return null;
+	}
+
 	// --- writeZip ---------------------------------------------------------------
 
-	/** Prepares a minimal temp dir with the eight region entries writeZip packs. */
+	/** Prepares a minimal temp dir with the sixteen region entries writeZip packs (both parts). */
 	private static void prepareRegionDirs(Path tempDir) throws IOException {
-		for (String folder : List.of("region", "entities")) {
+		for (String folder : List.of("region", "entities", "authoring/region", "authoring/entities")) {
 			Path dir = tempDir.resolve(folder);
 			Files.createDirectories(dir);
 			for (int regionX : new int[]{-1, 0}) {
@@ -250,6 +290,9 @@ class BuildplateExporterAdventureTest {
 			assertNotNull(zip.getEntry("buildplate_metadata.json"));
 			assertNotNull(zip.getEntry("region/r.-1.-1.mca"));
 			assertNotNull(zip.getEntry("entities/r.0.0.mca"));
+			assertNotNull(zip.getEntry("authoring/region/r.-1.-1.mca"), "the authoring block part is packed");
+			assertNotNull(zip.getEntry("authoring/entities/r.0.0.mca"), "the authoring entity part is packed");
+			assertEquals(18, zip.size(), "8 clean + 8 authoring region entries + metadata + adventure.json");
 			assertNull(zip.getEntry("preview.png"), "no preview was supplied");
 			ZipEntry entry = zip.getEntry(AdventureJson.ZIP_ENTRY);
 			String json;

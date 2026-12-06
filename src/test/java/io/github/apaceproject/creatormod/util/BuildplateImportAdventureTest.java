@@ -79,4 +79,83 @@ class BuildplateImportAdventureTest {
 		}
 		assertNull(readEntry(zipPath, AdventureJson.ZIP_ENTRY));
 	}
+
+	// --- the authoring part preference ---------------------------------------
+
+	private static String entryText(ZipEntry entry) {
+		return entry == null ? null : entry.getName();
+	}
+
+	/** A full plate's entries: clean region/entities plus (optionally) the authoring copies. */
+	private static java.util.Map<String, String> plateEntries(boolean withAuthoring) {
+		java.util.Map<String, String> entries = new java.util.LinkedHashMap<>();
+		entries.put("buildplate_metadata.json", "{\"version\":1,\"size\":16,\"offset\":63,\"night\":false}");
+		for (String name : new String[]{"r.-1.-1.mca", "r.-1.0.mca", "r.0.-1.mca", "r.0.0.mca"}) {
+			entries.put("region/" + name, "clean blocks");
+			entries.put("entities/" + name, "clean entities");
+			if (withAuthoring) {
+				entries.put("authoring/region/" + name, "authored blocks");
+				entries.put("authoring/entities/" + name, "authored entities");
+			}
+		}
+		return entries;
+	}
+
+	@Test
+	void prefersTheAuthoringRegionEntriesWhenPresent(@TempDir Path tempDir) throws IOException {
+		Path zipPath = zipWith(tempDir, "two_part.buildplate", plateEntries(true));
+
+		try (ZipFile zip = new ZipFile(zipPath.toFile(), StandardCharsets.UTF_8)) {
+			assertEquals("authoring/region/r.-1.-1.mca",
+					entryText(BuildplateImport.preferredRegionEntry(zip, "region", "r.-1.-1.mca")),
+					"the authoring copy wins over the clean one");
+			assertEquals("authoring/entities/r.0.0.mca",
+					entryText(BuildplateImport.preferredRegionEntry(zip, "entities", "r.0.0.mca")));
+			assertNull(BuildplateImport.preferredRegionEntry(zip, "region", "r.9.9.mca"),
+					"an entry missing in both parts is missing");
+
+			// The extraction itself prefers the authoring part, file by file.
+			Path blocksDir = tempDir.resolve("blocks");
+			Path entitiesDir = tempDir.resolve("entities");
+			BuildplateImport.extractRegionEntries(zip, "region", blocksDir);
+			BuildplateImport.extractRegionEntries(zip, "entities", entitiesDir);
+			assertEquals("authored blocks", Files.readString(blocksDir.resolve("r.-1.-1.mca")));
+			assertEquals("authored entities", Files.readString(entitiesDir.resolve("r.0.0.mca")));
+		}
+	}
+
+	@Test
+	void fallsBackPerFileWhenOnlySomeAuthoringEntriesExist(@TempDir Path tempDir) throws IOException {
+		// A ZIP whose authoring part is missing some files (hand-edited, or a
+		// partially upgraded writer): each file picks the best copy it has.
+		java.util.Map<String, String> entries = plateEntries(false);
+		entries.put("authoring/region/r.-1.-1.mca", "authored blocks");
+		Path zipPath = zipWith(tempDir, "mixed.buildplate", entries);
+
+		try (ZipFile zip = new ZipFile(zipPath.toFile(), StandardCharsets.UTF_8)) {
+			Path blocksDir = tempDir.resolve("blocks");
+			BuildplateImport.extractRegionEntries(zip, "region", blocksDir);
+			assertEquals("authored blocks", Files.readString(blocksDir.resolve("r.-1.-1.mca")),
+					"the one authoring file is preferred");
+			assertEquals("clean blocks", Files.readString(blocksDir.resolve("r.0.0.mca")),
+					"the others fall back to the clean part");
+		}
+	}
+
+	@Test
+	void legacyZipsWithoutTheAuthoringPartStillExtract(@TempDir Path tempDir) throws IOException {
+		// Older exports carry only the clean root-level region/ and entities/.
+		Path zipPath = zipWith(tempDir, "legacy.buildplate", plateEntries(false));
+
+		try (ZipFile zip = new ZipFile(zipPath.toFile(), StandardCharsets.UTF_8)) {
+			assertEquals("region/r.-1.-1.mca",
+					entryText(BuildplateImport.preferredRegionEntry(zip, "region", "r.-1.-1.mca")));
+			Path blocksDir = tempDir.resolve("blocks");
+			Path entitiesDir = tempDir.resolve("entities");
+			BuildplateImport.extractRegionEntries(zip, "region", blocksDir);
+			BuildplateImport.extractRegionEntries(zip, "entities", entitiesDir);
+			assertEquals("clean blocks", Files.readString(blocksDir.resolve("r.-1.-1.mca")));
+			assertEquals("clean entities", Files.readString(entitiesDir.resolve("r.0.0.mca")));
+		}
+	}
 }
