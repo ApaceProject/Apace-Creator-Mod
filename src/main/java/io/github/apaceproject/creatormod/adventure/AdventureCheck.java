@@ -159,7 +159,7 @@ public final class AdventureCheck {
 						+ spec.rules().size() + " rule(s) · "
 						+ (spec.chest() != null ? "chest: " + spec.chest().pos() : "no chest");
 			}
-			case NONE -> "No adventure (optional)";
+			case NONE -> "No adventure — buildplate only";
 			case PROBLEMS -> precheck.problems() + " authoring problem" + (precheck.problems() == 1 ? "" : "s")
 					+ " — run /adventure check";
 		};

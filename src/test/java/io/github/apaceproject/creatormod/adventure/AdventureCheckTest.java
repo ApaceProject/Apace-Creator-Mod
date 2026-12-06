@@ -141,7 +141,7 @@ class AdventureCheckTest {
 
 	@Test
 	void screenStatusLineCoversNoneAndProblems() {
-		assertEquals("No adventure (optional)",
+		assertEquals("No adventure — buildplate only",
 				AdventureCheck.screenStatusLine(AdventureCheck.decide(null, 0)));
 		assertEquals("1 authoring problem — run /adventure check",
 				AdventureCheck.screenStatusLine(AdventureCheck.decide(null, 1)));

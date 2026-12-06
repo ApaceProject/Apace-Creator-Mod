@@ -3,6 +3,7 @@ package io.github.apaceproject.creatormod.screen;
 import io.github.apaceproject.creatormod.ApaceCreatorModClient;
 import io.github.apaceproject.creatormod.ApaceState;
 import io.github.apaceproject.creatormod.adventure.AdventureAuthoring;
+import io.github.apaceproject.creatormod.adventure.AdventureCheck;
 import io.github.apaceproject.creatormod.adventure.AdventureSpec;
 import io.github.apaceproject.creatormod.util.ApaceLibrary;
 import io.github.apaceproject.creatormod.util.BuildplateExporter;
@@ -54,7 +55,6 @@ public class PlateExportScreen extends Screen {
 	private static final Text EXPORTING_STATUS = Text.literal("Exporting buildplate…");
 	private static final Text OFFSET_ERROR = Text.literal("Enter a number between 0 and 200.");
 	private static final Text WARNING_HEADING = Text.literal("Blocks Minecraft Earth cannot show (they become air):");
-	private static final Text OPEN_FOLDER_LABEL = Text.literal("Open folder");
 	private static final Text SUCCESS_HEADING = Text.literal("Buildplate exported.");
 	/** One line telling the player what the exported file actually is. */
 	private static final Text ZIP_EXPLANATION = Text.literal(
@@ -69,7 +69,6 @@ public class PlateExportScreen extends Screen {
 	private static final int OFFSET_FIELD_WIDTH = 50;
 	private static final int BUTTON_HEIGHT = ButtonWidget.DEFAULT_HEIGHT;
 	private static final int WIDE_BUTTON_WIDTH = 200;
-	private static final int PAIRED_BUTTON_WIDTH = 98;
 	private static final int OFFSET_MIN = ApaceState.MIN_OFFSET;
 	private static final int OFFSET_MAX = ApaceState.MAX_OFFSET;
 	/** Side of the square preview thumbnail shown after a successful export. */
@@ -100,6 +99,13 @@ public class PlateExportScreen extends Screen {
 	@Nullable
 	private Path exportedZip;
 	private Map<String, Integer> unsupportedBlocks = new TreeMap<>();
+	/**
+	 * The authored adventure's status, always visible while exporting: what
+	 * will travel in the ZIP — read from the (paused) integrated server the
+	 * same way the hub reads the plate state (server.execute + executor).
+	 */
+	@Nullable
+	private AdventureCheck.Precheck adventurePrecheck;
 	/** Summary of the adventure embedded in the last export, or a hint line when none. */
 	private Text adventureStatus = ADVENTURE_NONE_TEXT;
 	/**
@@ -115,8 +121,6 @@ public class PlateExportScreen extends Screen {
 	private CheckboxWidget nightCheckbox;
 	@Nullable
 	private ButtonWidget exportButton;
-	@Nullable
-	private ButtonWidget openFolderButton;
 
 	public PlateExportScreen(Screen parent, MinecraftServer server, ApaceState.Snapshot state) {
 		super(Text.literal("Export Buildplate"));
@@ -165,19 +169,21 @@ public class PlateExportScreen extends Screen {
 			this.exportButton.active = this.offsetValid;
 		}
 
-		if (this.exportedZip != null) {
-			// After a successful export the bottom row splits into folder + back.
-			this.openFolderButton = this.addDrawableChild(ButtonWidget.builder(OPEN_FOLDER_LABEL, btn -> this.openFolder())
-					.dimensions(centerX - 102, this.height - 27, PAIRED_BUTTON_WIDTH, BUTTON_HEIGHT)
-					.build());
-			this.addDrawableChild(ButtonWidget.builder(ScreenTexts.BACK, btn -> this.close())
-					.dimensions(centerX + 4, this.height - 27, PAIRED_BUTTON_WIDTH, BUTTON_HEIGHT)
-					.build());
-		} else {
-			this.addDrawableChild(ButtonWidget.builder(ScreenTexts.BACK, btn -> this.close())
-					.dimensions(centerX - WIDE_BUTTON_WIDTH / 2, this.height - 27, WIDE_BUTTON_WIDTH, BUTTON_HEIGHT)
-					.build());
-		}
+		// The bottom row is one wide Back button; revealing the exports folder
+		// lives in the buildplate library (it opens its own folder).
+		this.addDrawableChild(ButtonWidget.builder(ScreenTexts.BACK, btn -> this.close())
+				.dimensions(centerX - WIDE_BUTTON_WIDTH / 2, this.height - 27, WIDE_BUTTON_WIDTH, BUTTON_HEIGHT)
+				.build());
+
+		// The authored adventure's status comes from the (paused) integrated
+		// server — the exact scan /adventure check runs — and is published
+		// back to this screen when it arrives (see ApaceMenuScreen).
+		this.server.execute(() -> {
+			AdventureAuthoring.Scan scan = AdventureAuthoring.scan(this.server);
+			this.executor.execute(() -> {
+				this.adventurePrecheck = AdventureCheck.decide(scan.spec(), scan.problems().size());
+			});
+		});
 	}
 
 	private void onOffsetChanged(String text) {
@@ -386,7 +392,7 @@ public class PlateExportScreen extends Screen {
 			this.previews = new PlatePreviewTextures();
 		}
 		this.setStatus(SUCCESS_HEADING, SUCCESS_COLOR);
-		this.clearAndInit(); // Reveals the "Open folder" button and the warnings.
+		this.clearAndInit(); // Re-fetches the adventure status and shows the warnings.
 	}
 
 	private void onExportFailed(String error) {
@@ -398,20 +404,6 @@ public class PlateExportScreen extends Screen {
 	private void setStatus(Text status, int color) {
 		this.status = status;
 		this.statusColor = color;
-	}
-
-	private void openFolder() {
-		Path zip = this.exportedZip;
-		if (zip == null) {
-			return;
-		}
-		if (ApaceLibrary.openFolder(zip.getParent())) {
-			return;
-		}
-		// Unsupported or failed — the helper logged the specifics; hide the button.
-		if (this.openFolderButton != null) {
-			this.openFolderButton.visible = false;
-		}
 	}
 
 	@Override
@@ -435,6 +427,16 @@ public class PlateExportScreen extends Screen {
 		context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("Will be saved as: " + fileName),
 				centerX, this.fileNameY(), HELPER_COLOR);
 
+		// The authored adventure that travels in the ZIP — always visible:
+		// green when it is complete, gray when the plate ships without one,
+		// yellow with the /adventure check pointer when authoring has
+		// problems. Fetched from the server; empty until it arrives.
+		if (this.adventurePrecheck != null) {
+			context.drawCenteredTextWithShadow(this.textRenderer,
+					Text.literal(AdventureCheck.screenStatusLine(this.adventurePrecheck)),
+					centerX, this.adventureLineY(), this.adventureStatusColor());
+		}
+
 		if (!this.offsetValid && !this.exporting) {
 			context.drawCenteredTextWithShadow(this.textRenderer, OFFSET_ERROR,
 					centerX, this.offsetRowY() + BUTTON_HEIGHT + 3, ERROR_COLOR);
@@ -445,8 +447,8 @@ public class PlateExportScreen extends Screen {
 		}
 		if (this.exportedZip != null) {
 			// Result block: the file name and the (game-dir-relative) exports
-			// folder — no absolute paths in the UI. The "Open folder" button
-			// below reveals the real location.
+			// folder — no absolute paths in the UI. The library screen opens
+			// its folder for anything file-explorer-ish.
 			String resultName = this.exportedZip.getFileName().toString();
 			context.drawCenteredTextWithShadow(this.textRenderer,
 					Text.literal("Saved as " + resultName + " in " + ApaceLibrary.EXPORTS_DISPLAY_PATH),
@@ -516,6 +518,15 @@ public class PlateExportScreen extends Screen {
 				x, Math.min(y, bottomLimit - WARNING_LINE_PITCH), HELPER_COLOR);
 	}
 
+	/** The color of the adventure status line: green, gray or yellow. */
+	private int adventureStatusColor() {
+		return switch (this.adventurePrecheck.status()) {
+			case OK -> SUCCESS_COLOR;
+			case NONE -> HELPER_COLOR;
+			case PROBLEMS -> WARNING_COLOR;
+		};
+	}
+
 	private int titleY() {
 		return Math.max(16, this.height / 4 - 12);
 	}
@@ -536,8 +547,12 @@ public class PlateExportScreen extends Screen {
 		return this.nightCheckboxY() + 26;
 	}
 
+	private int adventureLineY() {
+		return this.fileNameY() + 12;
+	}
+
 	private int exportButtonY() {
-		return this.fileNameY() + 14;
+		return this.adventureLineY() + 14;
 	}
 
 	private int statusY() {

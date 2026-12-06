@@ -3,8 +3,6 @@ package io.github.apaceproject.creatormod.adventure;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import io.github.apaceproject.creatormod.ApaceState;
-import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.block.ChestBlock;
 import net.minecraft.server.command.CommandManager;
@@ -188,26 +186,12 @@ public final class AdventureCommand {
 	 * {@code /adventure check}: builds the authored adventure and reports it —
 	 * the green summary when everything is fine, otherwise every problem,
 	 * numbered, each naming the command block's position where possible.
-	 * This is the validation pass before exporting.
+	 * This is the validation pass before exporting (the same scan the export
+	 * screen's status line shows).
 	 */
 	private static int check(ServerCommandSource source) {
-		ServerWorld world = world(source);
-		List<AdventureCheck.Source> scanned = AdventureCheck.sources(
-				AdventureAuthoring.findCommandBlocks(world, ApaceState.get(world).getSize()));
-		List<String> problems = new ArrayList<>(AdventureCheck.parseProblems(scanned));
-		AdventureSpec spec = null;
-		if (problems.isEmpty()) {
-			try {
-				AdventureAuthoring.Built built = AdventureAuthoring.build(source.getServer());
-				spec = built.spec();
-				if (spec != null) {
-					problems.addAll(AdventureAuthoring.validate(world, spec));
-					problems.addAll(AdventureCheck.logicProblems(spec));
-				}
-			} catch (IllegalArgumentException e) {
-				problems.add(e.getMessage());
-			}
-		}
+		AdventureAuthoring.Scan scan = AdventureAuthoring.scan(source.getServer());
+		List<String> problems = scan.problems();
 		if (!problems.isEmpty()) {
 			StringBuilder text = new StringBuilder(AdventureCheck.problemHeadline(problems.size()));
 			for (int i = 0; i < problems.size(); i++) {
@@ -217,13 +201,13 @@ public final class AdventureCommand {
 			source.sendError(Text.literal(text.toString()));
 			return 0;
 		}
-		if (spec == null) {
+		if (scan.spec() == null) {
 			source.sendFeedback(() -> Text.literal(
 					"Nothing authored yet — place a chest and adventure command blocks (docs/adventures.md).")
 					.formatted(Formatting.YELLOW), false);
 			return 1;
 		}
-		String message = String.join("\n", AdventureCheck.okReport(spec));
+		String message = String.join("\n", AdventureCheck.okReport(scan.spec()));
 		source.sendFeedback(() -> Text.literal(message).formatted(Formatting.GREEN), false);
 		return 1;
 	}

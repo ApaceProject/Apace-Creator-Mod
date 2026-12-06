@@ -66,7 +66,7 @@ public final class ApaceLibrary {
 	 * The dedicated exports folder every exported buildplate file is written
 	 * into: {@code .minecraft/Apace-Creator/Exports/}, a sibling of the import
 	 * library ({@link #FOLDER_PATH}). Defined once here — {@link BuildplateExporter}
-	 * writes into it and the export screen reveals it.
+	 * writes into it and the export screen names it.
 	 */
 	public static final String EXPORTS_FOLDER_PATH = "Apace-Creator/Exports";
 	/**
@@ -120,8 +120,8 @@ public final class ApaceLibrary {
 	/**
 	 * The dedicated exports folder every exported buildplate file is written
 	 * into, created on demand — the sibling of the import library folder
-	 * ({@link #getDir()}). The export screen's "Open folder" button reveals
-	 * exactly this folder.
+	 * ({@link #getDir()}). The library's "Open folder" button opens the
+	 * library folder next to it.
 	 */
 	public static Path getExportsDir() {
 		Path dir = FabricLoader.getInstance().getGameDir().resolve(EXPORTS_FOLDER_PATH);

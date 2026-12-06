@@ -41,6 +41,10 @@ public final class AdventureAuthoring {
 	public record Built(@Nullable AdventureSpec spec, List<CommandBlock> commandBlocks) {
 	}
 
+	/** One full authoring scan: the built adventure plus every problem found. */
+	public record Scan(@Nullable AdventureSpec spec, List<String> problems) {
+	}
+
 	/** Builds the adventure from the current world state; null spec when there is nothing. */
 	public static Built build(MinecraftServer server) throws IllegalArgumentException {
 		ServerWorld world = server.getWorld(World.OVERWORLD);
@@ -99,6 +103,38 @@ public final class AdventureAuthoring {
 		}
 		return new Built(new AdventureSpec(AdventureSpec.FORMAT, templateId, name, author, rarity, chest,
 				rules), commandBlocks);
+	}
+
+	/**
+	 * The full pre-export validation scan shared by {@code /adventure check}
+	 * and the export screen's status line: every problem found in the plate's
+	 * command blocks (parse errors name the block's position), then the
+	 * registry validation and the consistency checks of the built adventure.
+	 * The spec is null when nothing is authored (legal — a buildplate without
+	 * an adventure) or when any problem was found.
+	 */
+	public static Scan scan(MinecraftServer server) {
+		ServerWorld world = server.getWorld(World.OVERWORLD);
+		if (world == null) {
+			return new Scan(null, List.of());
+		}
+		List<AdventureCheck.Source> sources = AdventureCheck.sources(
+				findCommandBlocks(world, ApaceState.get(world).getSize()));
+		List<String> problems = new ArrayList<>(AdventureCheck.parseProblems(sources));
+		AdventureSpec spec = null;
+		if (problems.isEmpty()) {
+			try {
+				Built built = build(server);
+				spec = built.spec();
+				if (spec != null) {
+					problems.addAll(validate(world, spec));
+					problems.addAll(AdventureCheck.logicProblems(spec));
+				}
+			} catch (IllegalArgumentException e) {
+				problems.add(e.getMessage());
+			}
+		}
+		return new Scan(spec, problems);
 	}
 
 	/** Scans the plate area (full height) for command blocks. */
