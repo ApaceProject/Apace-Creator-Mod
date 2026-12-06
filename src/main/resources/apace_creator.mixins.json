@@ -13,6 +13,7 @@
 		"WorldCreatorWorldTypeMixin",
 		"IntegratedServerMixin",
 		"PlayerManagerMixin",
+		"MobEntityMixin",
 		"GameRendererMixin",
 		"GameRendererAccessor"
 	],

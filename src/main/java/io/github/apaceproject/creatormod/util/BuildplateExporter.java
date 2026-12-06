@@ -50,6 +50,11 @@ import org.jetbrains.annotations.Nullable;
  *       additional entries (extra data or future improvements); readers must
  *       ignore or drop unknown entries, so older ZIPs and preview-less exports
  *       stay fully compatible.</li>
+ *   <li>Entity region files are copied with every {@code NoAI} flag removed
+ *       (see {@link #stripNoAi}): the mob freeze is runtime-only and never
+ *       writes NBT, so this only affects mobs that carry {@code NoAI} from the
+ *       author's own tools — exported mobs always enter Minecraft Earth with
+ *       clean, normal AI.</li>
  *   <li>The plate is centered on (0,0) and spans {@code -size/2 .. size/2-1}
  *       in x and z; the ground surface sits at Y = offset.</li>
  *   <li>When a {@link CornerBarrierMarker corner barrier marker} is placed on
@@ -112,6 +117,7 @@ public final class BuildplateExporter {
 		Set<String> supported = SupportedBlocks.get();
 		// Sorted for a stable warning list.
 		Map<String, Integer> unsupportedBlocks = new TreeMap<>();
+		int noAiStripped = 0;
 
 		Path tempDir = Files.createTempDirectory("apace-buildplate");
 		try {
@@ -122,21 +128,26 @@ public final class BuildplateExporter {
 				int regionX = (int) (regionKey >> 32);
 				int regionZ = (int) (regionKey & 0xFFFFFFFFL);
 				copyRegion(worldRoot.resolve("region"), regionDir, regionX, regionZ, entry.getValue(), true,
-						unsupportedBlocks, supported, marker);
-				copyRegion(worldRoot.resolve("entities"), entitiesDir, regionX, regionZ, entry.getValue(), false,
-						unsupportedBlocks, supported, null);
+						unsupportedBlocks, supported, marker, false);
+				noAiStripped += copyRegion(worldRoot.resolve("entities"), entitiesDir, regionX, regionZ, entry.getValue(),
+						false, unsupportedBlocks, supported, null, true);
 			}
 			writeZip(tempDir, zipPath, size, offset, night, previewFile);
 		} finally {
 			deleteRecursively(tempDir);
 		}
 
+		if (noAiStripped > 0) {
+			ApaceCreatorModClient.LOGGER.info(
+					"Removed NoAI from {} exported mob(s) — exported mobs always keep clean AI for Minecraft Earth",
+					noAiStripped);
+		}
 		ApaceCreatorModClient.LOGGER.info("Exported buildplate {} (size {}, offset {}, night {})",
 				zipPath, size, offset, night);
-		return new Result(zipPath, unsupportedBlocks);
+		return new Result(zipPath, unsupportedBlocks, noAiStripped);
 	}
 
-	public record Result(Path zipFile, Map<String, Integer> unsupportedBlocks) {
+	public record Result(Path zipFile, Map<String, Integer> unsupportedBlocks, int noAiStripped) {
 	}
 
 	/**
@@ -174,18 +185,24 @@ public final class BuildplateExporter {
 	 *
 	 * @param excludedBlock a block position to rewrite to air in the copied
 	 *                       chunk NBT (the corner barrier marker), or null
+	 * @param stripNoAi     whether to remove {@code NoAI} from the copied
+	 *                       entity NBT (true for the entity region files); see
+	 *                       {@link #stripNoAi}
+	 * @return the number of stripped {@code NoAI} flags (0 unless
+	 *         {@code stripNoAi})
 	 */
-	private static void copyRegion(Path sourceDir, Path destDir, int regionX, int regionZ, List<ChunkPos> chunks,
+	private static int copyRegion(Path sourceDir, Path destDir, int regionX, int regionZ, List<ChunkPos> chunks,
 			boolean scanBlocks, Map<String, Integer> unsupportedBlocks, Set<String> supportedBlocks,
-			@Nullable BlockPos excludedBlock) throws IOException {
+			@Nullable BlockPos excludedBlock, boolean stripNoAi) throws IOException {
 		Files.createDirectories(destDir);
 		String fileName = "r." + regionX + "." + regionZ + ".mca";
 		Path sourceFile = sourceDir.resolve(fileName);
 		Path destFile = destDir.resolve(fileName);
+		int stripped = 0;
 
 		if (!Files.exists(sourceFile)) {
 			Files.write(destFile, new byte[EMPTY_REGION_FILE_BYTES]);
-			return;
+			return 0;
 		}
 
 		try (RegionFile source = new RegionFile(sourceFile, sourceDir, false);
@@ -202,6 +219,9 @@ public final class BuildplateExporter {
 							&& chunk.z == excludedBlock.getZ() >> 4) {
 						excludeBlockFromChunk(chunkNbt, excludedBlock);
 					}
+					if (stripNoAi) {
+						stripped += stripNoAi(chunkNbt);
+					}
 					if (scanBlocks) {
 						scanChunkForUnsupportedBlocks(chunkNbt, unsupportedBlocks, supportedBlocks);
 					}
@@ -211,6 +231,29 @@ public final class BuildplateExporter {
 				}
 			}
 		}
+		return stripped;
+	}
+
+	/**
+	 * Removes every {@code NoAI} flag from one copied <em>entity</em> chunk's
+	 * NBT ({@code Entities} list). The mod's mob freeze is runtime-only and
+	 * never writes NBT, so this only matches mobs that carry {@code NoAI} from
+	 * the author's own tools (e.g. {@code /summon} with NBT): the buildplate
+	 * contract is that mobs enter Minecraft Earth with clean, normal AI.
+	 *
+	 * @return the number of entities the flag was removed from
+	 */
+	static int stripNoAi(NbtCompound chunkNbt) {
+		NbtList entities = chunkNbt.getList("Entities", NbtElement.COMPOUND_TYPE);
+		int stripped = 0;
+		for (int i = 0; i < entities.size(); i++) {
+			NbtCompound entity = entities.getCompound(i);
+			if (entity.contains("NoAI", NbtElement.BYTE_TYPE)) {
+				entity.remove("NoAI");
+				stripped++;
+			}
+		}
+		return stripped;
 	}
 
 	/**

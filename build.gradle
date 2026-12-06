@@ -17,6 +17,10 @@ loom {
 	}
 }
 
+repositories {
+	mavenCentral()
+}
+
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
@@ -47,4 +51,24 @@ jar {
 	from('LICENSE') {
 		rename { "${it}_${project.base.archivesName.get()}" }
 	}
+}
+
+// --- Test setup ---
+// Unit tests share the main source set's Loom-provided Minecraft dependency
+// (the merged, yarn-mapped jar) so tests can exercise NBT / registry code
+// directly; JUnit 5 runs them through the plain `test` task.
+// The merged, yarn-mapped Minecraft jar Loom installed into its local
+// minecraftMaven repository (the same artifact the main source set compiles
+// against). Coordinates follow Loom's scheme; the repository itself is
+// registered by Loom for the whole project.
+def minecraftMergedVersion = "${project.minecraft_version}-net.fabricmc.yarn." + "${project.minecraft_version.replace('.', '_')}.${project.yarn_mappings}-v2"
+
+dependencies {
+    testImplementation "net.minecraft:minecraft-merged:${minecraftMergedVersion}"
+    testImplementation sourceSets.main.output
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.10.2'
+}
+test {
+    useJUnitPlatform()
 }
