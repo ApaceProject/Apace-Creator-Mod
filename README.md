@@ -34,7 +34,7 @@ The easiest and fastest way to build Minecraft Earth™ buildplates — a client
 * **Build with full vanilla tools** — the plate is an ordinary singleplayer world; everything placed inside the plate area becomes part of the buildplate, entities included. Your gamemode is never changed.
 * **One hub, everything Buildplate** — the pause menu (and the title screen) has an **Apace Buildplate** button: it shows the current plate status and leads to the export screen and the buildplate library.
 * **Export from the game menu** — the export screen shows a summary of your plate, lets you tweak the ground level and the night flag, and produces a `.buildplate` file (a regular ZIP) in the Apace buildplate format, warning you about blocks Minecraft Earth cannot display. Every export also embeds a **preview render** of the whole plate (`preview.png` inside the file), shown in the export screen and as thumbnails in the buildplate library.
-* **Adventures** — author Minecraft Earth-style adventures on your plate: trigger rules written in command blocks (`adventure trigger when block.is(...) and mobs.cleared() then chest.appear()`), a hidden chest with per-rarity loot, `/adventure start|stop|status` playtests where mobs wake up, and the compiled adventure travels inside the export as `adventure.json`. See **[docs/adventures.md](docs/adventures.md)** and **[docs/triggers.md](docs/triggers.md)**.
+* **Adventures** — author Minecraft Earth-style adventures on your plate: place a chest and mark it by looking at it (`/adventure set chest`), write trigger rules in command blocks (`adventure trigger when block.is(...) and mobs.cleared() then chest.appear()` — or generate them in [docs/trigger-builder.html](docs/trigger-builder.html)), then playtest in place with `/adventure start|stop|status` (survival mode, mobs awake, chest hidden under its cover). The export carries the adventure as `adventure.json` plus a clean plate for the panel and an authoring part for re-import here. See **[docs/adventures.md](docs/adventures.md)** and **[docs/triggers.md](docs/triggers.md)**.
 * **Client-side only** — works in regular singleplayer; no server-side mod and no Fabric API required.
 
 ## Requirements
@@ -64,18 +64,19 @@ No releases are published — builds are produced by GitHub Actions on every com
 ## Adventures
 
 Buildplates can carry a full Minecraft Earth-style adventure — hidden chest,
-trigger rules, mobs, per-rarity loot. Author it on the plate with command
-blocks and the `/adventure` commands, playtest it in place (the mobs wake up,
-the chest hides under its cover), and export: the adventure travels inside the
-`.buildplate` file as `adventure.json`, while the authoring command blocks are
-stripped from the exported region data. Full guides:
+trigger rules, mobs, per-rarity loot. Authoring is one command long: place a
+chest, look at it, run `/adventure set chest`; trigger rules are written in
+command blocks (`adventure trigger when block.is(...) and mobs.cleared() then
+chest.appear()` — [docs/trigger-builder.html](docs/trigger-builder.html)
+generates them for you, [docs/triggers.md](docs/triggers.md) is the full
+reference). Whether the chest waits for a trigger or is found by digging is
+inferred from your rules — nothing to configure. `/adventure start` playtests
+it in place (survival mode, mobs awake, chest hidden); the export carries the
+clean playable plate for the Apace panel **and** an `authoring/` part, so the
+file also re-imports in the creator with command blocks and chest intact.
 
-* **[docs/adventures.md](docs/adventures.md)** — how adventures worked in
-  Minecraft Earth (with sources), the `adventure.json` schema, the `/adventure`
-  commands, playtest semantics, export/import, and the complete
-  *The Lever Cellar* example from zero to export.
-* **[docs/triggers.md](docs/triggers.md)** — the command-block DSL reference:
-  every trigger condition and action, with DSL and JSON forms.
+* **[docs/adventures.md](docs/adventures.md)** — quickstart, the chest, the `.buildplate` layout, commands, loot.
+* **[docs/triggers.md](docs/triggers.md)** — every trigger condition and action, with DSL and JSON forms.
 
 ## Buildplate library
 
@@ -96,7 +97,7 @@ For larger builds the [WorldEdit](https://enginehub.org/worldedit) mod (Fabric 1
 
 ## Buildplate format
 
-The exported file is named `<name>.buildplate` and is a **regular ZIP archive** — open it with any ZIP tool and rename it to `.zip` if a consumer needs that. It contains the region and entity files of a standard Anvil world centered on (0, 0) — the four region files that cover the buildplate area — plus a metadata file and a preview image:
+The exported file is named `<name>.buildplate` and is a **regular ZIP archive** — open it with any ZIP tool and rename it to `.zip` if a consumer needs that. It contains the region and entity files of a standard Anvil world centered on (0, 0) — the four region files that cover the buildplate area — in two parts: the **clean playable plate** (command blocks stripped, adventure chest cell forced to its carrier block) and the **authoring part** carrying the plate as built (command blocks with their NBT, the placed chest), which the mod's own importer prefers so an export re-imports with all authoring intact:
 
 ```text
 my_world_16.buildplate
@@ -110,6 +111,17 @@ my_world_16.buildplate
 │   ├── r.-1.0.mca
 │   ├── r.0.-1.mca
 │   └── r.0.0.mca
+├── authoring/
+│   ├── region/
+│   │   ├── r.-1.-1.mca
+│   │   ├── r.-1.0.mca
+│   │   ├── r.0.-1.mca
+│   │   └── r.0.0.mca
+│   └── entities/
+│       ├── r.-1.-1.mca
+│       ├── r.-1.0.mca
+│       ├── r.0.-1.mca
+│       └── r.0.0.mca
 ├── buildplate_metadata.json
 └── preview.png
 ```
@@ -128,7 +140,7 @@ Every export lands in the dedicated exports folder `.minecraft/Apace-Creator/Exp
 
 Normally the preview is taken from a fixed corner view (45°). To choose the viewing corner yourself, place **exactly one barrier block** on one of the **four corner columns** of the plate (any height — only X and Z matter). The preview camera then rotates in 90° steps so that the corner carrying the barrier is the one **nearest to the camera**; pitch, distance and framing stay the same.
 
-The marker barrier never travels with the export: it is excluded from `preview.png` and from the exported region data, so importing the file back (or uploading it to the Apace panel) reproduces the plate **without** that barrier.
+The marker barrier never travels in the clean part of the export: it is excluded from `preview.png` and from the clean region data, so the Apace panel reproduces the plate **without** that barrier. (The authoring part carries it — the mod's re-import reproduces the plate exactly as built, marker included.)
 
 The condition is strict: **exactly one** barrier block in the whole plate area **and** sitting on a corner column. With zero barriers, more than one barrier, or a single barrier anywhere else, nothing changes — the camera keeps the fixed 45° corner view and barriers are exported as ordinary content (subject to the usual Minecraft Earth supported-blocks check).
 

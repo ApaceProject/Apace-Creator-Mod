@@ -96,7 +96,7 @@ public final class AdventureRuntime {
 			return "Adventure error: " + e.getMessage();
 		}
 		if (built.spec() == null) {
-			return "Nothing to playtest: place adventure command blocks (docs/triggers.md) or import a buildplate with an adventure.";
+			return "Nothing to playtest: place a chest and adventure command blocks (docs/adventures.md) or import a buildplate with an adventure.";
 		}
 		List<String> problems = AdventureAuthoring.validate(world, built.spec());
 		if (!problems.isEmpty()) {

@@ -10,8 +10,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Round-trips the adventure JSON schema, including the exact Minecraft-Earth
- * style example the Apace ecosystem builds on (docs/adventures.md shows the
- * same document).
+ * style example the Apace ecosystem builds on (docs/triggers.md shows the
+ * same document's rule shapes).
  */
 class AdventureJsonTest {
 	/** The reference document: "The Lever Cellar" (schema, format 1). */

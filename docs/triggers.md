@@ -29,6 +29,24 @@ The rule id of a compiled rule is derived from the authoring command block's
 position — `cb_<x>_<y>_<z>` — which is what `/adventure status` lists and what
 error messages reference.
 
+## The chest
+
+The hidden adventure chest is not written in the DSL: place an ordinary chest
+(or trapped chest) on the plate, look straight at it and run
+
+```
+/adventure set chest
+```
+
+It raycasts from your eyes (~6 blocks) and marks that chest. During play the
+chest cell hides under a cover block (cobblestone by default), and whether it
+waits for a trigger is **inferred**: when any rule fires `chest.appear()`, the
+chest appears only when that rule fires; with no such rule, digging through
+the cover reveals it immediately. In the exported `adventure.json` the chest
+is `{"pos": [x,y,z]}` — `pos` required, `carrier`/`cover` optional block specs
+overriding the cobblestone defaults (see
+[docs/adventures.md](adventures.md#the-chest)).
+
 ## The grammar
 
 ```
@@ -121,9 +139,9 @@ from `/data get entity` while authoring). Most adventures want
 ```
 adventure trigger when chest.found() then message.show(You found the hiding spot!)
 ```
-`chest.found` latches the moment a player mines through the chest cell — in
-`from_start` mode that is the moment the chest is revealed; in `after_trigger`
-mode it can latch early (digging then leaves a hole), so use it for
+`chest.found` latches the moment a player mines through the chest cell — when
+no rule fires `chest.appear()`, that is the moment the chest is revealed; when
+a rule does, it can latch early (digging then leaves a hole), so use it for
 optional "you're close!" hints rather than gating the chest.
 
 ### AND semantics
@@ -158,10 +176,10 @@ adventure start message.show(The old inn hides a cellar. Something stirs below..
 
 Notes:
 
-* `chest.appear()` is idempotent — firing it twice (or a `from_start` dig plus
-  a rule) reveals the chest once. In `from_start` mode digging through the
-  cover reveals the chest immediately without this action; in `after_trigger`
-  mode the reveal waits for it.
+* `chest.appear()` is idempotent — firing it twice (or a dig plus a rule)
+  reveals the chest once. When no rule fires `chest.appear()`, digging
+  through the cover reveals the chest immediately without this action; when
+  some rule does, the reveal waits for it.
 * Mob types are entity ids (`minecraft:zombie`); sound ids are vanilla sound
   ids (`minecraft:block.note_block.pling`). Both are validated before a
   playtest or export runs.
@@ -171,7 +189,7 @@ Notes:
 ## JSON forms
 
 The same conditions and actions travel inside the exported
-[`adventure.json`](adventures.md#the-adventurejson-schema-format-1). Rule ids
+[`adventure.json`](adventures.md#the-buildplate-file). Rule ids
 are free-form strings in JSON; command-block-authored rules get
 `cb_<x>_<y>_<z>` ids automatically.
 
