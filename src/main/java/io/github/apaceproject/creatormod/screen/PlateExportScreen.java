@@ -2,6 +2,8 @@ package io.github.apaceproject.creatormod.screen;
 
 import io.github.apaceproject.creatormod.ApaceCreatorModClient;
 import io.github.apaceproject.creatormod.ApaceState;
+import io.github.apaceproject.creatormod.adventure.AdventureAuthoring;
+import io.github.apaceproject.creatormod.adventure.AdventureSpec;
 import io.github.apaceproject.creatormod.util.ApaceLibrary;
 import io.github.apaceproject.creatormod.util.BuildplateExporter;
 import io.github.apaceproject.creatormod.util.BuildplatePreview;
@@ -56,7 +58,10 @@ public class PlateExportScreen extends Screen {
 	private static final Text SUCCESS_HEADING = Text.literal("Buildplate exported.");
 	/** One line telling the player what the exported file actually is. */
 	private static final Text ZIP_EXPLANATION = Text.literal(
-			"The .buildplate file holds the plate terrain, entities, metadata and a preview render — upload it to your Apace server.");
+			"The .buildplate file holds the plate terrain, entities, metadata, an optional adventure and a preview render — upload it to your Apace server.");
+	/** One line summarizing the adventure that went into the ZIP. */
+	private static final Text ADVENTURE_NONE_TEXT = Text.literal(
+			"No adventure embedded — place adventure command blocks or use /adventure set (docs/adventures.md).");
 
 	/** Readability cap for the unsupported-blocks list. */
 	private static final int MAX_WARNING_ENTRIES = 10;
@@ -95,6 +100,8 @@ public class PlateExportScreen extends Screen {
 	@Nullable
 	private Path exportedZip;
 	private Map<String, Integer> unsupportedBlocks = new TreeMap<>();
+	/** Summary of the adventure embedded in the last export, or a hint line when none. */
+	private Text adventureStatus = ADVENTURE_NONE_TEXT;
 	/**
 	 * Preview thumbnail textures of the exported ZIP; created on success and
 	 * released when the screen goes away — no GL textures outlive the screen.
@@ -273,8 +280,40 @@ public class PlateExportScreen extends Screen {
 				ApaceCreatorModClient.LOGGER.warn("Corner barrier marker scan failed; ignoring the marker", t);
 				marker = null;
 			}
-			final BlockPos markerFinal = marker;
-			BuildplatePreview.Session session = null;
+				final BlockPos markerFinal = marker;
+				// The authored adventure is compiled from the same flushed
+				// snapshot: the /adventure set metadata plus the DSL statements
+				// in the plate's command blocks (see AdventureAuthoring). Unlike
+				// the marker scan this CAN fail the export — a broken adventure
+				// statement must not silently ship — and the author gets the
+				// same parse error /adventure start would print.
+				AdventureSpec adventure = null;
+				List<BlockPos> commandBlocks = List.of();
+				try {
+					AdventureAuthoring.Built built = AdventureAuthoring.build(this.server);
+					if (built.spec() != null) {
+						List<String> problems = AdventureAuthoring.validate(
+								this.server.getWorld(World.OVERWORLD), built.spec());
+						if (!problems.isEmpty()) {
+							throw new IllegalArgumentException(
+									"Adventure has problems: " + String.join("; ", problems));
+						}
+						adventure = built.spec();
+					}
+					// Command blocks are authoring scaffolding: they are
+					// stripped from the exported region data even when no
+					// adventure is built (command blocks never travel).
+					commandBlocks = built.commandBlocks().stream()
+							.map(AdventureAuthoring.CommandBlock::pos)
+							.toList();
+				} catch (IllegalArgumentException e) {
+					this.deletePreviewQuietly(previewPath);
+					this.executor.execute(() -> this.onExportFailed("Adventure error: " + e.getMessage()));
+					return;
+				}
+				final AdventureSpec adventureFinal = adventure;
+				final List<BlockPos> commandBlocksFinal = commandBlocks;
+				BuildplatePreview.Session session = null;
 			if (previewPath != null) {
 				// Arm the preview capture on the server thread (player
 				// teleport + daytime + border). Never fails the export.
@@ -304,7 +343,7 @@ public class PlateExportScreen extends Screen {
 						}
 					}
 					BuildplateExporter.Result result = BuildplateExporter.export(this.server, size, offset,
-							night, preview, markerFinal);
+							night, preview, markerFinal, adventureFinal, commandBlocksFinal);
 					this.executor.execute(() -> this.onExportSucceeded(result));
 				} catch (Exception e) {
 					ApaceCreatorModClient.LOGGER.error("Buildplate export failed", e);
@@ -332,6 +371,17 @@ public class PlateExportScreen extends Screen {
 		this.exporting = false;
 		this.exportedZip = result.zipFile();
 		this.unsupportedBlocks = result.unsupportedBlocks();
+		if (result.adventureName() != null) {
+			StringBuilder text = new StringBuilder("Adventure '").append(result.adventureName())
+					.append("' embedded as adventure.json");
+			if (result.commandBlocksStripped() > 0) {
+				text.append(" — ").append(result.commandBlocksStripped())
+						.append(" authoring command block(s) stripped from the plate");
+			}
+			this.adventureStatus = Text.literal(text.append(".").toString());
+		} else {
+			this.adventureStatus = ADVENTURE_NONE_TEXT;
+		}
 		if (this.previews == null) {
 			this.previews = new PlatePreviewTextures();
 		}
@@ -401,6 +451,10 @@ public class PlateExportScreen extends Screen {
 			context.drawCenteredTextWithShadow(this.textRenderer,
 					Text.literal("Saved as " + resultName + " in " + ApaceLibrary.EXPORTS_DISPLAY_PATH),
 					centerX, this.statusY() + 10, HELPER_COLOR);
+			// Whether an adventure went into this ZIP (or a hint how to add one).
+			context.drawCenteredTextWithShadow(this.textRenderer, this.adventureStatus,
+					centerX, this.statusY() + 20,
+					this.adventureStatus == ADVENTURE_NONE_TEXT ? HELPER_COLOR : SUCCESS_COLOR);
 
 			// The preview.png that went into the ZIP, read back from the file
 			// itself — proof of exactly what was embedded.
@@ -491,7 +545,8 @@ public class PlateExportScreen extends Screen {
 	}
 
 	private int warningsY() {
-		return this.statusY() + 22;
+		// Below the result block (status + "Saved as" + adventure line).
+		return this.statusY() + 34;
 	}
 
 	@Override

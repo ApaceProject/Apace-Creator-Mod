@@ -1,6 +1,9 @@
 package io.github.apaceproject.creatormod.util;
 
 import io.github.apaceproject.creatormod.ApaceCreatorModClient;
+import io.github.apaceproject.creatormod.adventure.AdventureJson;
+import io.github.apaceproject.creatormod.adventure.AdventureSpec;
+import io.github.apaceproject.creatormod.adventure.RegionNbtRewrite;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -11,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +54,16 @@ import org.jetbrains.annotations.Nullable;
  *       additional entries (extra data or future improvements); readers must
  *       ignore or drop unknown entries, so older ZIPs and preview-less exports
  *       stay fully compatible.</li>
+ *   <li>Optionally a root {@code adventure.json} (see
+ *       {@link AdventureJson#ZIP_ENTRY}) when an adventure is authored on the
+ *       plate: the full adventure definition (name, author, rarity, chest,
+ *       start actions, trigger rules). The authoring command blocks are an
+ *       authoring tool only and never travel: the copied region data is
+ *       rewritten with every command block inside the plate turned to air and
+ *       its block entity dropped (see {@link RegionNbtRewrite}), and the
+ *       adventure chest cell is forced to its {@code carrier} block, so
+ *       anything importing the file reproduces the playable plate without the
+ *       authoring scaffolding.</li>
  *   <li>Entity region files are copied with every {@code NoAI} flag removed
  *       (see {@link #stripNoAi}): the mob freeze is runtime-only and never
  *       writes NBT, so this only affects mobs that carry {@code NoAI} from the
@@ -89,18 +103,28 @@ public final class BuildplateExporter {
 	}
 
 	/**
-	 * @param size        plate edge length (8, 16 or 32), from the world's {@link io.github.apaceproject.creatormod.ApaceState}
-	 * @param offset      ground surface Y written into the metadata
-	 * @param night       whether the buildplate plays at night
-	 * @param previewFile a finished {@code preview.png} to embed at the ZIP
-	 *                    root (see {@link BuildplatePreview}); null or an
-	 *                    unreadable path simply exports without a preview
-	 * @param marker      the {@link CornerBarrierMarker} block position
-	 *                    (excluded from the copied region data), or null when
-	 *                    no marker is placed
+	 * @param size          plate edge length (8, 16 or 32), from the world's {@link io.github.apaceproject.creatormod.ApaceState}
+	 * @param offset        ground surface Y written into the metadata
+	 * @param night         whether the buildplate plays at night
+	 * @param previewFile   a finished {@code preview.png} to embed at the ZIP
+	 *                      root (see {@link BuildplatePreview}); null or an
+	 *                      unreadable path simply exports without a preview
+	 * @param marker        the {@link CornerBarrierMarker} block position
+	 *                      (excluded from the copied region data), or null when
+	 *                      no marker is placed
+	 * @param adventure     the authored adventure to embed as
+	 *                      {@code adventure.json}, or null when the plate has no
+	 *                      adventure; when it carries a chest, the chest cell is
+	 *                      forced to the chest's carrier block in the region data
+	 * @param commandBlocks  authoring command block positions inside the plate
+	 *                      (see {@code AdventureAuthoring#findCommandBlocks});
+	 *                      they are rewritten to air in the copied region data
+	 *                      (with their block entities dropped), so no command
+	 *                      block ever travels inside an exported buildplate
 	 */
 	public static Result export(MinecraftServer server, int size, int offset, boolean night,
-			@Nullable Path previewFile, @Nullable BlockPos marker) throws IOException {
+			@Nullable Path previewFile, @Nullable BlockPos marker, @Nullable AdventureSpec adventure,
+			List<BlockPos> commandBlocks) throws IOException {
 		Path worldRoot = server.getSavePath(WorldSavePath.ROOT).toAbsolutePath().normalize();
 		String worldName = sanitizeFileName(worldRoot.getFileName().toString());
 
@@ -120,6 +144,9 @@ public final class BuildplateExporter {
 		int noAiStripped = 0;
 
 		Path tempDir = Files.createTempDirectory("apace-buildplate");
+		// The adventure JSON is plain text, so it can be serialized before the
+		// region copying starts (the spec is immutable data).
+		String adventureJson = adventure == null ? null : AdventureJson.write(adventure);
 		try {
 			Path regionDir = tempDir.resolve("region");
 			Path entitiesDir = tempDir.resolve("entities");
@@ -128,15 +155,23 @@ public final class BuildplateExporter {
 				int regionX = (int) (regionKey >> 32);
 				int regionZ = (int) (regionKey & 0xFFFFFFFFL);
 				copyRegion(worldRoot.resolve("region"), regionDir, regionX, regionZ, entry.getValue(), true,
-						unsupportedBlocks, supported, marker, false);
+						unsupportedBlocks, supported, marker, false, adventure, commandBlocks);
 				noAiStripped += copyRegion(worldRoot.resolve("entities"), entitiesDir, regionX, regionZ, entry.getValue(),
-						false, unsupportedBlocks, supported, null, true);
+						false, unsupportedBlocks, supported, null, true, null, List.of());
 			}
-			writeZip(tempDir, zipPath, size, offset, night, previewFile);
+			writeZip(tempDir, zipPath, size, offset, night, previewFile, adventureJson);
 		} finally {
 			deleteRecursively(tempDir);
 		}
 
+		if (adventure != null) {
+			ApaceCreatorModClient.LOGGER.info("Embedded adventure '{}' ({}, {} rule(s)) as {}; stripped {} command block(s) from the region data",
+					adventure.name(), adventure.rarity().id(), adventure.rules().size(),
+					AdventureJson.ZIP_ENTRY, commandBlocks.size());
+		} else if (!commandBlocks.isEmpty()) {
+			ApaceCreatorModClient.LOGGER.info("Stripped {} command block(s) from the exported region data (no adventure authored)",
+					commandBlocks.size());
+		}
 		if (noAiStripped > 0) {
 			ApaceCreatorModClient.LOGGER.info(
 					"Removed NoAI from {} exported mob(s) — exported mobs always keep clean AI for Minecraft Earth",
@@ -144,10 +179,13 @@ public final class BuildplateExporter {
 		}
 		ApaceCreatorModClient.LOGGER.info("Exported buildplate {} (size {}, offset {}, night {})",
 				zipPath, size, offset, night);
-		return new Result(zipPath, unsupportedBlocks, noAiStripped);
+		return new Result(zipPath, unsupportedBlocks, noAiStripped,
+				adventure == null ? null : adventure.name(), commandBlocks.size());
 	}
 
-	public record Result(Path zipFile, Map<String, Integer> unsupportedBlocks, int noAiStripped) {
+	/** @param adventureName the embedded adventure's name, or null when the plate carries no adventure */
+	public record Result(Path zipFile, Map<String, Integer> unsupportedBlocks, int noAiStripped,
+			@Nullable String adventureName, int commandBlocksStripped) {
 	}
 
 	/**
@@ -188,12 +226,21 @@ public final class BuildplateExporter {
 	 * @param stripNoAi     whether to remove {@code NoAI} from the copied
 	 *                       entity NBT (true for the entity region files); see
 	 *                       {@link #stripNoAi}
+	 * @param adventure     the authored adventure whose chest cell is forced to
+	 *                       the carrier block in the copied chunk NBT, or null;
+	 *                       block regions only (never the entity regions)
+	 * @param commandBlocks  authoring command block positions to rewrite to air
+	 *                       (with their block entities dropped); block regions
+	 *                       only
 	 * @return the number of stripped {@code NoAI} flags (0 unless
 	 *         {@code stripNoAi})
 	 */
-	private static int copyRegion(Path sourceDir, Path destDir, int regionX, int regionZ, List<ChunkPos> chunks,
+	// Package-private so the adventure rewrite (command blocks to air, chest cell
+	// to its carrier) can be tested against real region files without a server.
+	static int copyRegion(Path sourceDir, Path destDir, int regionX, int regionZ, List<ChunkPos> chunks,
 			boolean scanBlocks, Map<String, Integer> unsupportedBlocks, Set<String> supportedBlocks,
-			@Nullable BlockPos excludedBlock, boolean stripNoAi) throws IOException {
+			@Nullable BlockPos excludedBlock, boolean stripNoAi, @Nullable AdventureSpec adventure,
+			List<BlockPos> commandBlocks) throws IOException {
 		Files.createDirectories(destDir);
 		String fileName = "r." + regionX + "." + regionZ + ".mca";
 		Path sourceFile = sourceDir.resolve(fileName);
@@ -214,14 +261,17 @@ public final class BuildplateExporter {
 						continue;
 					}
 					// The stream yields plain (already decompressed) chunk NBT.
-					NbtCompound chunkNbt = NbtIo.readCompound(in);
-					if (excludedBlock != null && chunk.x == excludedBlock.getX() >> 4
-							&& chunk.z == excludedBlock.getZ() >> 4) {
-						excludeBlockFromChunk(chunkNbt, excludedBlock);
-					}
-					if (stripNoAi) {
-						stripped += stripNoAi(chunkNbt);
-					}
+				NbtCompound chunkNbt = NbtIo.readCompound(in);
+				if (excludedBlock != null && chunk.x == excludedBlock.getX() >> 4
+						&& chunk.z == excludedBlock.getZ() >> 4) {
+					excludeBlockFromChunk(chunkNbt, excludedBlock);
+				}
+				if (adventure != null || !commandBlocks.isEmpty()) {
+					rewriteAdventure(chunkNbt, chunk, adventure, commandBlocks);
+				}
+				if (stripNoAi) {
+					stripped += stripNoAi(chunkNbt);
+				}
 					if (scanBlocks) {
 						scanChunkForUnsupportedBlocks(chunkNbt, unsupportedBlocks, supportedBlocks);
 					}
@@ -232,6 +282,40 @@ public final class BuildplateExporter {
 			}
 		}
 		return stripped;
+	}
+
+	/**
+	 * Rewrites the copied chunk NBT for an authored adventure (see
+	 * {@link RegionNbtRewrite}): every authoring command block inside this
+	 * chunk becomes air with its block entity dropped, and the adventure chest
+	 * cell becomes the chest's carrier block — so the exported region data
+	 * carries the playable plate without any authoring scaffolding. Pure NBT
+	 * work on the copied compound; the source world on disk is never touched.
+	 */
+	private static void rewriteAdventure(NbtCompound chunkNbt, ChunkPos chunk, @Nullable AdventureSpec adventure,
+			List<BlockPos> commandBlocks) {
+		List<BlockPos> inChunk = new ArrayList<>();
+		Set<BlockPos> inChunkEntities = new HashSet<>();
+		for (BlockPos pos : commandBlocks) {
+			if (pos.getX() >> 4 == chunk.x && pos.getZ() >> 4 == chunk.z) {
+				inChunk.add(pos);
+				inChunkEntities.add(pos);
+			}
+		}
+		if (!inChunk.isEmpty()) {
+			RegionNbtRewrite.setAir(chunkNbt, inChunk);
+			RegionNbtRewrite.removeBlockEntities(chunkNbt, inChunkEntities);
+		}
+		if (adventure != null && adventure.chest() != null) {
+			BlockPos chestPos = new BlockPos(adventure.chest().pos().x(), adventure.chest().pos().y(),
+					adventure.chest().pos().z());
+			if (chestPos.getX() >> 4 == chunk.x && chestPos.getZ() >> 4 == chunk.z) {
+				RegionNbtRewrite.setBlock(chunkNbt, chestPos, adventure.chest().carrier());
+				// A command block never sits on the chest cell, but if the author
+				// did place one there the chest carrier wins: drop its entity too.
+				RegionNbtRewrite.removeBlockEntities(chunkNbt, Set.of(chestPos));
+			}
+		}
 	}
 
 	/**
@@ -445,9 +529,10 @@ public final class BuildplateExporter {
 		return bracket < 0 ? id : id.substring(0, bracket);
 	}
 
-	/** Packs the prepared region files plus the metadata JSON (and the optional preview) into the final ZIP. */
-	private static void writeZip(Path tempDir, Path zipPath, int size, int offset, boolean night,
-			@Nullable Path previewFile) throws IOException {
+	/** Packs the prepared region files plus the metadata JSON, the optional adventure JSON and the optional preview into the final ZIP. */
+	// Package-private so the adventure.json embedding can be tested against real ZIPs.
+	static void writeZip(Path tempDir, Path zipPath, int size, int offset, boolean night,
+			@Nullable Path previewFile, @Nullable String adventureJson) throws IOException {
 		Path regionDir = tempDir.resolve("region");
 		Path entitiesDir = tempDir.resolve("entities");
 		try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(zipPath), StandardCharsets.UTF_8)) {
@@ -462,6 +547,11 @@ public final class BuildplateExporter {
 			zip.putNextEntry(new ZipEntry("buildplate_metadata.json"));
 			zip.write(metadataJson(size, offset, night).getBytes(StandardCharsets.UTF_8));
 			zip.closeEntry();
+			if (adventureJson != null) {
+				zip.putNextEntry(new ZipEntry(AdventureJson.ZIP_ENTRY));
+				zip.write(adventureJson.getBytes(StandardCharsets.UTF_8));
+				zip.closeEntry();
+			}
 			if (previewFile != null && Files.isRegularFile(previewFile) && Files.size(previewFile) > 0) {
 				zip.putNextEntry(new ZipEntry(BuildplatePreview.ZIP_ENTRY));
 				try (InputStream in = Files.newInputStream(previewFile)) {

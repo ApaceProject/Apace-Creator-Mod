@@ -15,7 +15,10 @@
 		"PlayerManagerMixin",
 		"MobEntityMixin",
 		"GameRendererMixin",
-		"GameRendererAccessor"
+		"GameRendererAccessor",
+		"CommandManagerMixin",
+		"ServerPlayerInteractionManagerMixin",
+		"LivingEntityMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

@@ -1,5 +1,6 @@
 package io.github.apaceproject.creatormod.mixin;
 
+import io.github.apaceproject.creatormod.adventure.AdventureRuntime;
 import io.github.apaceproject.creatormod.util.BuildplateWorldStart;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.integrated.IntegratedServer;
@@ -20,5 +21,6 @@ public abstract class IntegratedServerMixin {
 	@Inject(method = "tick", at = @At("HEAD"))
 	private void apace$onTick(BooleanSupplier shouldKeepTicking, CallbackInfo ci) {
 		BuildplateWorldStart.onServerTick((MinecraftServer) (Object) this);
+		AdventureRuntime.tick((MinecraftServer) (Object) this);
 	}
 }
