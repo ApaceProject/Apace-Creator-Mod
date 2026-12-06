@@ -67,7 +67,7 @@ import org.jetbrains.annotations.Nullable;
  *   <li>Optionally a root {@code adventure.json} (see
  *       {@link AdventureJson#ZIP_ENTRY}) when an adventure is authored on the
  *       plate: the full adventure definition (name, author, rarity, chest,
- *       start actions, trigger rules). The authoring command blocks are an
+ *       trigger rules). The authoring command blocks are an
  *       authoring tool only and never travel in the clean part: its region
  *       data is rewritten with every command block inside the plate turned to
  *       air and its block entity dropped (see {@link RegionNbtRewrite}), and

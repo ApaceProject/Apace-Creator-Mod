@@ -130,7 +130,6 @@ public final class AdventureRuntime {
 			player.changeGameMode(GameMode.SURVIVAL);
 		}
 		ACTIVE.put(world, armed);
-		armed.session.begin();
 		armed.session.tick();
 		broadcast(server, "Adventure '" + built.spec().name() + "' (" + built.spec().rarity().id()
 				+ ") started — " + built.spec().rules().size() + " rule(s) armed, testers are in survival. /adventure stop ends it.", Formatting.GREEN);

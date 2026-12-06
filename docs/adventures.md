@@ -36,10 +36,6 @@ Reference material:
    ```
    adventure trigger when block.is(-3 10 -3, minecraft:lever[powered=true]) then chest.appear() + sound.play(minecraft:block.note_block.pling)
    ```
-   And this one plays an intro line when the adventure starts:
-   ```
-   adventure start message.show(The old inn hides a cellar. Something stirs below...)
-   ```
 4. **Set name and rarity** (optional; rarity drives the chest loot):
    ```
    /adventure set name The Lever Cellar

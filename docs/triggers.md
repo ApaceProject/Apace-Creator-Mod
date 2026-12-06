@@ -16,8 +16,6 @@ scans the plate area on `/adventure start` and at export time.
 
 * A command block whose whole command is one DSL **trigger statement** becomes
   **one trigger rule** of the adventure.
-* A command block holding an **`adventure start` statement** contributes
-  **start actions** (multiple start blocks are allowed; their actions merge).
 * Command blocks holding anything else are ignored for logic — but still count
   as authoring scaffolding: **command blocks never travel into an exported
   buildplate** (they are rewritten to air, their block entities dropped).
@@ -51,7 +49,6 @@ overriding the cobblestone defaults (see
 
 ```
 adventure trigger when <condition> [and <condition>]* then <action> [+ <action>]*
-adventure start <action> [+ <action>]*
 ```
 
 * **Parentheses guard spaces.** The statement is split into words at whitespace
@@ -65,8 +62,8 @@ adventure start <action> [+ <action>]*
   command is pasted from chat.
 * `then` separates the conditions from the actions; `+` chains actions; `and`
   chains conditions.
-* The whole command text is **one statement** — one trigger (or start list)
-  per block. Use more blocks for more triggers.
+* The whole command text is **one statement** — one trigger per block. Use more
+  blocks for more triggers.
 
 ### Positions and block specs
 
@@ -171,7 +168,6 @@ Examples:
 adventure trigger when block.mined(-1 10 -1) then mob.spawn(minecraft:zombie, -1 12 -1, 2) + sound.play(minecraft:entity.zombie.ambient)
 adventure trigger when mobs.cleared() then chest.appear() + sound.play(minecraft:block.note_block.pling) + message.show(Clear!)
 adventure trigger when block.used(2 10 2) then block.set(3 11 3, minecraft:redstone_lamp[lit=true]) + sound.play(minecraft:block.lever.click)
-adventure start message.show(The old inn hides a cellar. Something stirs below...)
 ```
 
 Notes:
@@ -259,6 +255,9 @@ adventure trigger when mobs.cleared() then door.open()
 adventure trigger when lever.pulled(-3 8 -3) then chest.appear()
 → unknown condition 'lever.pulled' (known: block.mined, block.placed, block.used,
   block.removed, block.replaced, block.is, mobs.cleared, mob.killed, chest.found)
+
+adventure start message.show(The cellar door creaks open...)
+→ 'start' is not 'trigger' (expected: adventure trigger when <condition> then <action>)
 
 adventure trigger when block.is(-3 8 -3, minecraft:lever[powered=treu]) then chest.appear()
 → Adventure has problems: rule 'cb_2_3_0' is 'minecraft:lever[powered=treu]' is not a known block state

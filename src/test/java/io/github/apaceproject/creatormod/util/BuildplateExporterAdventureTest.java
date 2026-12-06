@@ -64,7 +64,6 @@ class BuildplateExporterAdventureTest {
 				"KotPasztet", Rarity.RARE,
 				new ChestSpec(new Pos(-2, 64, -2), BlockSpec.parse("minecraft:polished_andesite"),
 						BlockSpec.parse("minecraft:cobblestone")),
-				List.of(Action.message("The cellar door creaks open...")),
 				List.of(new Rule("cb_-3_64_-3",
 						Condition.builder()
 								.blockCell(new Pos(-3, 64, -3), BlockSpec.parse("minecraft:lever[powered=true]"))

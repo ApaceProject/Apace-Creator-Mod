@@ -10,8 +10,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The playtest engine's evaluation logic against a fake world: rules fire
- * exactly once, latched events stick, live checks track the world, ANDed
- * conditions need every part, and start actions run once.
+ * exactly once, latched events stick, live checks track the world, and ANDed
+ * conditions need every part.
  */
 class AdventureSessionTest {
 	private static final class FakeWorld implements Condition.WorldProbe {
@@ -45,7 +45,7 @@ class AdventureSessionTest {
 	}
 
 	private static AdventureSpec spec(List<Rule> rules) {
-		return new AdventureSpec(AdventureSpec.FORMAT, "t", "T", null, Rarity.COMMON, null, List.of(), rules);
+		return new AdventureSpec(AdventureSpec.FORMAT, "t", "T", null, Rarity.COMMON, null, rules);
 	}
 
 	@Test
@@ -98,25 +98,13 @@ class AdventureSessionTest {
 	}
 
 	@Test
-	void startActionsRunOnce() {
-		FakeWorld world = new FakeWorld();
-		RecordingExecutor executor = new RecordingExecutor();
-		AdventureSpec withStart = new AdventureSpec(AdventureSpec.FORMAT, "t", "T", null, Rarity.COMMON, null,
-				List.of(Action.message("welcome"), Action.playSound("minecraft:block.bell.use", null, 1, 1)), List.of());
-		AdventureSession session = new AdventureSession(withStart, world, executor);
-		session.begin();
-		session.begin();
-		assertEquals(List.of("message", "playSound"), executor.log);
-	}
-
-	@Test
 	void miningTheChestCellLatchesChestFound() {
 		FakeWorld world = new FakeWorld();
 		RecordingExecutor executor = new RecordingExecutor();
 		AdventureSpec withChest = new AdventureSpec(AdventureSpec.FORMAT, "t", "T", null, Rarity.COMMON,
 				new ChestSpec(new Pos(5, 10, -5), BlockSpec.parse("minecraft:ochre_froglight[axis=z]"),
 						BlockSpec.parse("minecraft:cobblestone")),
-				List.of(), List.of(new Rule("r", Condition.builder().chestFound().build(), List.of(Action.chest()))));
+				List.of(new Rule("r", Condition.builder().chestFound().build(), List.of(Action.chest()))));
 		AdventureSession session = new AdventureSession(withChest, world, executor);
 		session.noteBlockMined(new Pos(4, 10, -5));
 		session.tick();

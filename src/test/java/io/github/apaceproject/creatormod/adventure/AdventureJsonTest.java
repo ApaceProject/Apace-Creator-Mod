@@ -19,7 +19,6 @@ class AdventureJsonTest {
 			{ "format": 1, "template": "the_lever_cellar", "name": "The Lever Cellar",
 			  "author": "KotPasztet", "rarity": "rare",
 			  "chest": { "pos": [1,1,-2], "carrier": "minecraft:ochre_froglight[axis=z]", "cover": "minecraft:cobblestone" },
-			  "start": [],
 			  "rules": [ { "id": "chest",
 			    "when": { "blocks": { "cells": [ { "pos": [-3,-6,-3], "is": "minecraft:lever[powered=true]" } ] }, "mobsCleared": true },
 			    "then": [ { "chest": {} } ] } ] }
@@ -36,7 +35,6 @@ class AdventureJsonTest {
 		assertEquals(new Pos(1, 1, -2), spec.chest().pos());
 		assertEquals("minecraft:ochre_froglight[axis=z]", spec.chest().carrier().toString());
 		assertEquals("minecraft:cobblestone", spec.chest().cover().toString());
-		assertTrue(spec.start().isEmpty());
 		assertEquals(1, spec.rules().size());
 		Rule rule = spec.rules().get(0);
 		assertEquals("chest", rule.id());
@@ -57,7 +55,6 @@ class AdventureJsonTest {
 				Rarity.EPIC,
 				new ChestSpec(new Pos(0, 8, 0), BlockSpec.parse("minecraft:gilded_blackstone"),
 						BlockSpec.parse("minecraft:gravel")),
-				List.of(Action.message("The floor rumbles..."), Action.playSound("minecraft:block.bell.use", new Pos(0, 8, 0), 0.5F, 1.5F)),
 				List.of(
 						new Rule("cb_0_10_0", Condition.builder()
 								.blockCell(new Pos(1, 1, 1), BlockSpec.parse("minecraft:lever[powered=true]"))
@@ -86,16 +83,16 @@ class AdventureJsonTest {
 	@Test
 	void serializesCompactWithTheSchemaFieldOrder() {
 		AdventureSpec spec = new AdventureSpec(AdventureSpec.FORMAT, "t", "N", null, Rarity.COMMON,
-				null, List.of(), List.of());
+				null, List.of());
 		String json = AdventureJson.write(spec);
 		assertEquals("{\"format\":1,\"template\":\"t\",\"name\":\"N\",\"rarity\":\"common\","
-				+ "\"start\":[],\"rules\":[]}", json);
+				+ "\"rules\":[]}", json);
 	}
 
 	@Test
 	void roundTripsThroughTheDslPipelineToo() {
 		AdventureSpec spec = new AdventureSpec(AdventureSpec.FORMAT, "t", "N", null, Rarity.COMMON,
-				null, List.of(),
+				null,
 				List.of(new Rule("cb_1_2_3", Condition.builder().blockMined(new Pos(1, 2, 3)).build(),
 						List.of(Action.chest()))));
 		assertEquals(spec, AdventureJson.parse(AdventureJson.write(spec)));
@@ -108,13 +105,13 @@ class AdventureJsonTest {
 		AdventureSpec spec = AdventureJson.parse("""
 				{ "format": 1, "template": "t", "name": "N", "rarity": "common",
 				  "chest": { "pos": [0, 10, 0] },
-				  "start": [], "rules": [] }
+				  "rules": [] }
 				""");
 		assertEquals("minecraft:cobblestone", spec.chest().carrier().toString());
 		assertEquals("minecraft:cobblestone", spec.chest().cover().toString());
 		String json = AdventureJson.write(spec);
 		assertEquals("{\"format\":1,\"template\":\"t\",\"name\":\"N\",\"rarity\":\"common\","
-				+ "\"chest\":{\"pos\":[0,10,0]},\"start\":[],\"rules\":[]}", json,
+				+ "\"chest\":{\"pos\":[0,10,0]},\"rules\":[]}", json,
 				"default carrier/cover are omitted on the wire");
 		assertEquals(spec, AdventureJson.parse(json));
 	}
@@ -125,7 +122,7 @@ class AdventureJsonTest {
 				{ "format": 1, "template": "t", "name": "N", "rarity": "common",
 				  "chest": { "pos": [-5, 6, -5], "carrier": "minecraft:polished_andesite",
 				             "cover": "minecraft:gravel" },
-				  "start": [], "rules": [] }
+				  "rules": [] }
 				""");
 		assertEquals("minecraft:polished_andesite", spec.chest().carrier().toString());
 		assertEquals("minecraft:gravel", spec.chest().cover().toString());
@@ -139,7 +136,7 @@ class AdventureJsonTest {
 		AdventureSpec spec = AdventureJson.parse("""
 				{ "format": 1, "template": "t", "name": "N", "rarity": "common",
 				  "chest": { "pos": [0, 10, 0], "mode": "after_trigger" },
-				  "start": [], "rules": [] }
+				  "rules": [] }
 				""");
 		assertEquals(new Pos(0, 10, 0), spec.chest().pos());
 		assertFalse(AdventureJson.write(spec).contains("mode"), "mode never travels anymore");
@@ -179,7 +176,7 @@ class AdventureJsonTest {
 				 "rules":[{"id":"x","when":{},"then":[{"chest":{}}]}]}"""));
 		assertThrows(IllegalArgumentException.class, () -> AdventureJson.parse("""
 				{"format":1,"template":"t","name":"n","rarity":"common",
-				 "chest":{"carrier":"minecraft:stone"},"start":[],"rules":[]}"""),
+				 "chest":{"carrier":"minecraft:stone"},"rules":[]}"""),
 				"chest.pos is required");
 	}
 }

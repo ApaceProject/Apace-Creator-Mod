@@ -20,7 +20,6 @@ public final class AdventureSession {
 	private final ActionExecutor executor;
 	private final Condition.EventLog events = new Condition.EventLog();
 	private final Set<String> firedRules = new LinkedHashSet<>();
-	private boolean started;
 
 	public AdventureSession(AdventureSpec spec, Condition.WorldProbe probe, ActionExecutor executor) {
 		this.spec = spec;
@@ -30,17 +29,6 @@ public final class AdventureSession {
 
 	public AdventureSpec spec() {
 		return this.spec;
-	}
-
-	/** Runs the adventure's start actions (once — repeated calls are no-ops). */
-	public void begin() {
-		if (this.started) {
-			return;
-		}
-		this.started = true;
-		for (Action action : this.spec.start()) {
-			this.executor.execute(action);
-		}
 	}
 
 	/**

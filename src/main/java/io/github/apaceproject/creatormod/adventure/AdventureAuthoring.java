@@ -54,7 +54,6 @@ public final class AdventureAuthoring {
 				server.getSavePath(net.minecraft.util.WorldSavePath.ROOT).toFile().getName()) + "_" + size;
 
 		List<Rule> rules = new ArrayList<>();
-		List<Action> start = new ArrayList<>();
 		List<String> plain = new ArrayList<>();
 		for (CommandBlock commandBlock : commandBlocks) {
 			String command = commandBlock.command();
@@ -72,13 +71,11 @@ public final class AdventureAuthoring {
 						"cb_" + commandBlock.pos().getX() + "_" + commandBlock.pos().getY() + "_"
 								+ commandBlock.pos().getZ(),
 						trigger.when(), trigger.actions()));
-			} else if (statement instanceof AdventureDsl.Statement.StartActions actions) {
-				start.addAll(actions.actions());
 			}
 		}
 
 		AdventureSpec imported = null;
-		if (rules.isEmpty() && start.isEmpty() && state.importedAdventure() != null) {
+		if (rules.isEmpty() && state.importedAdventure() != null) {
 			imported = AdventureJson.parse(state.importedAdventure());
 		}
 
@@ -94,15 +91,14 @@ public final class AdventureAuthoring {
 		if (chest == null && imported != null) {
 			chest = imported.chest();
 		}
-		if (rules.isEmpty() && start.isEmpty() && imported != null) {
+		if (rules.isEmpty() && imported != null) {
 			rules = new ArrayList<>(imported.rules());
-			start = new ArrayList<>(imported.start());
 		}
 		if (rules.isEmpty() && chest == null) {
 			return new Built(null, commandBlocks);
 		}
 		return new Built(new AdventureSpec(AdventureSpec.FORMAT, templateId, name, author, rarity, chest,
-				start, rules), commandBlocks);
+				rules), commandBlocks);
 	}
 
 	/** Scans the plate area (full height) for command blocks. */
@@ -151,9 +147,6 @@ public final class AdventureAuthoring {
 					checkBlock(problems, "rule '" + rule.id() + "' with", r.with()));
 			rule.when().blockCells().forEach(cell ->
 					checkInPlate(problems, "rule '" + rule.id() + "' position", cell.pos(), plateMin, plateMax, world));
-		}
-		for (Action action : spec.start()) {
-			validateAction(problems, world, action);
 		}
 		for (Rule rule : spec.rules()) {
 			for (Action action : rule.then()) {

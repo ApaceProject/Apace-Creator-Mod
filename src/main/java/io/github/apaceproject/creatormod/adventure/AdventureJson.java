@@ -51,7 +51,6 @@ public final class AdventureJson {
 			}
 			root.add("chest", chest);
 		}
-		root.add("start", actionsJson(spec.start()));
 		root.add("rules", rulesJson(spec.rules()));
 		return root.toString();
 	}
@@ -92,10 +91,6 @@ public final class AdventureJson {
 					optionalString(chestJson, "chest", "carrier"),
 					optionalString(chestJson, "chest", "cover"));
 		}
-		List<Action> start = new ArrayList<>();
-		if (rootHas(root, "start") && root.get("start").isJsonArray()) {
-			start = parseActions(root.get("start").getAsJsonArray(), "start");
-		}
 		List<Rule> rules = new ArrayList<>();
 		if (rootHas(root, "rules") && root.get("rules").isJsonArray()) {
 			int index = 0;
@@ -119,7 +114,7 @@ public final class AdventureJson {
 			}
 		}
 		try {
-			return new AdventureSpec(AdventureSpec.FORMAT, template, name, author, rarity, chest, start, rules);
+			return new AdventureSpec(AdventureSpec.FORMAT, template, name, author, rarity, chest, rules);
 		} catch (IllegalArgumentException e) {
 			throw new IllegalArgumentException(e.getMessage(), e);
 		}

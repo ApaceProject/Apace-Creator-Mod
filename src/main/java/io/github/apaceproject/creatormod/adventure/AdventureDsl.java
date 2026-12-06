@@ -8,17 +8,15 @@ import java.util.Objects;
 /**
  * The command-block authoring DSL for adventures.
  *
- * <p>One command block holds exactly one statement (its whole command text),
- * which is either one trigger rule or the adventure's start actions:
+ * <p>One command block holds exactly one statement (its whole command): one
+ * trigger rule.
  * <pre>
  * adventure trigger when block.mined(10 4 2) then chest.appear() + sound.play(minecraft:block.note_block.pling)
  * adventure trigger when block.is(-3 -6 -3, minecraft:lever[powered=true]) and mobs.cleared() then chest.appear()
- * adventure start message.show(The cellar door creaks open...)
  * </pre>
  *
  * <ul>
  *   <li>Trigger: {@code adventure trigger when <condition> [and <condition>]* then <action> [+ <action>]*}</li>
- *   <li>Start: {@code adventure start <action> [+ <action>]*}</li>
  * </ul>
  *
  * <p>Keyword and function names are case-insensitive; arguments are kept
@@ -34,19 +32,12 @@ public final class AdventureDsl {
 	private AdventureDsl() {
 	}
 
-	/** One parsed statement: either one trigger rule or the start actions. */
+	/** One parsed statement: one trigger rule. */
 	public sealed interface Statement {
 		/** One trigger rule: every condition must hold, then the actions fire once. */
 		record Trigger(Condition when, List<Action> actions) implements Statement {
 			public Trigger {
 				when = Objects.requireNonNull(when, "when");
-				actions = List.copyOf(Objects.requireNonNull(actions, "actions"));
-			}
-		}
-
-		/** Actions executed when the adventure starts (before any trigger). */
-		record StartActions(List<Action> actions) implements Statement {
-			public StartActions {
 				actions = List.copyOf(Objects.requireNonNull(actions, "actions"));
 			}
 		}
@@ -81,7 +72,7 @@ public final class AdventureDsl {
 			throw new DslParseException("an adventure statement must start with 'adventure'");
 		}
 		if (cursor >= words.size()) {
-			throw new DslParseException("'adventure' must be followed by 'trigger' or 'start'");
+			throw new DslParseException("'adventure' must be followed by 'trigger'");
 		}
 		String kind = words.get(cursor++).toLowerCase(Locale.ROOT);
 		switch (kind) {
@@ -136,27 +127,8 @@ public final class AdventureDsl {
 				}
 				return new Statement.Trigger(merged, actions);
 			}
-			case "start" -> {
-				List<Action> actions = new ArrayList<>();
-				while (cursor < words.size()) {
-					if (!actions.isEmpty()) {
-						expectSeparator(words.get(cursor));
-						cursor++;
-						if (cursor >= words.size()) {
-							throw new DslParseException("'+' must be followed by an action");
-						}
-					}
-					Call call = parseCall(words.get(cursor), "action");
-					actions.add(parseAction(call));
-					cursor++;
-				}
-				if (actions.isEmpty()) {
-					throw new DslParseException("'adventure start' needs at least one action");
-				}
-				return new Statement.StartActions(actions);
-			}
 			default -> throw new DslParseException(
-					"'" + kind + "' is not 'trigger' or 'start' (expected: adventure trigger ... or adventure start ...)");
+					"'" + kind + "' is not 'trigger' (expected: adventure trigger when <condition> then <action>)");
 		}
 	}
 

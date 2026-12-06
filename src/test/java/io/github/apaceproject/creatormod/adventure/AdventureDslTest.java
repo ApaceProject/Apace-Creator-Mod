@@ -81,15 +81,6 @@ class AdventureDslTest {
 	}
 
 	@Test
-	void parsesStartActions() {
-		AdventureDsl.Statement statement = AdventureDsl.parse(
-				"adventure start message.show(Beware the cellar.) + sound.play(minecraft:block.bell.use)");
-		AdventureDsl.Statement.StartActions start = assertInstanceOf(AdventureDsl.Statement.StartActions.class, statement);
-		assertEquals(2, start.actions().size());
-		assertEquals(Action.Type.MESSAGE, start.actions().get(0).type());
-	}
-
-	@Test
 	void toleratesLeadingSlashAndKeywordCase() {
 		AdventureDsl.Statement statement = AdventureDsl.parse(
 				"/Adventure TRIGGER When chest.found() THEN Chest.Appear()");
@@ -117,7 +108,9 @@ class AdventureDslTest {
 				() -> AdventureDsl.parse("adventure trigger when block.mined(1 2) then chest.appear()"));
 		assertThrows(AdventureDsl.DslParseException.class,
 				() -> AdventureDsl.parse("adventure trigger when block.mined(1 2 3) then block.set(4 5 6)"));
+		// The start-message DSL is gone: 'start' is not a statement anymore.
+		assertThrows(AdventureDsl.DslParseException.class, () -> AdventureDsl.parse("adventure start"));
 		assertThrows(AdventureDsl.DslParseException.class,
-				() -> AdventureDsl.parse("adventure start"));
+				() -> AdventureDsl.parse("adventure start message.show(Beware the cellar.)"));
 	}
 }
