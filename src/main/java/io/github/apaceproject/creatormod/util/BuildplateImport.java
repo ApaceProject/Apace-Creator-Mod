@@ -1,6 +1,9 @@
 package io.github.apaceproject.creatormod.util;
 
 import io.github.apaceproject.creatormod.ApaceCreatorModClient;
+import io.github.apaceproject.creatormod.adventure.AdventureJson;
+import io.github.apaceproject.creatormod.adventure.AdventureSpec;
+import io.github.apaceproject.creatormod.adventure.AdventureState;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -62,6 +65,11 @@ import org.jetbrains.annotations.Nullable;
  * by the same Minecraft version (1.20.4). Older ZIPs may contain state or
  * entity formats the current version cannot decode; unknown palette entries
  * become air.
+ *
+ * <p>An optional root {@code adventure.json} entry (see {@link AdventureJson})
+ * is read and stored in the new world's {@link AdventureState} — its rules are
+ * the fallback when playtesting an imported plate with
+ * {@code /adventure start}, and a re-export embeds it again.
  */
 public final class BuildplateImport {
 	/** Blocks in one 16x16x16 chunk section. */
@@ -92,13 +100,30 @@ public final class BuildplateImport {
 	private static final int UPDATE_FLAGS = Block.NOTIFY_LISTENERS | Block.FORCE_STATE;
 
 	public record Result(String plateName, int size, int offset, boolean night,
-			int blocksSet, int blockEntities, int entities) {
+			int blocksSet, int blockEntities, int entities, @Nullable AdventureSpec adventure) {
+	}
+
+	/**
+	 * Reads the optional {@code adventure.json} entry of the buildplate ZIP
+	 * (raw UTF-8 text); null when the plate carries no adventure. The parsed
+	 * and stored document lives in {@link AdventureState} — see
+	 * {@link #inject}.
+	 */
+	static @Nullable String readAdventureJson(ZipFile zip) throws IOException {
+		ZipEntry entry = zip.getEntry(AdventureJson.ZIP_ENTRY);
+		if (entry == null) {
+			return null;
+		}
+		try (var in = zip.getInputStream(entry)) {
+			return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+		}
 	}
 
 	public static Result inject(MinecraftServer server, ServerWorld world, Path zipPath,
 			String plateName) throws IOException {
 		long startedAt = System.currentTimeMillis();
 		ApaceLibrary.Metadata metadata;
+		@Nullable String adventureJson;
 		Path tempDir = Files.createTempDirectory("apace-buildplate-import");
 		try (ZipFile zip = new ZipFile(zipPath.toFile(), StandardCharsets.UTF_8)) {
 			ApaceLibrary.Metadata parsed = ApaceLibrary.readMetadata(zip);
@@ -106,6 +131,7 @@ public final class BuildplateImport {
 				throw new IOException("Buildplate ZIP has no valid " + ApaceLibrary.METADATA_FILE);
 			}
 			metadata = parsed;
+			adventureJson = readAdventureJson(zip);
 			// Copy the region files out of the ZIP so they can be opened as
 			// ordinary RegionFiles; a buildplate ZIP is at most a few megabytes.
 			extractRegionEntries(zip, "region", tempDir.resolve("region"));
@@ -155,11 +181,29 @@ public final class BuildplateImport {
 			deleteRecursively(tempDir);
 		}
 
+		// The adventure document is stored per world so the imported plate can be
+		// re-playtested (/adventure start) and re-exported; a broken one never
+		// fails the plate import — the terrain above already went in.
+		@Nullable AdventureSpec adventure = null;
+		if (adventureJson != null) {
+			try {
+				adventure = AdventureJson.parse(adventureJson);
+				AdventureState.get(world).setImportedAdventure(adventureJson, adventure);
+			} catch (IllegalArgumentException e) {
+				ApaceCreatorModClient.LOGGER.warn(
+						"Buildplate ZIP has an invalid {} — imported the plate without the adventure: {}",
+						AdventureJson.ZIP_ENTRY, e.getMessage());
+				adventure = null;
+			}
+		}
+
 		long millis = System.currentTimeMillis() - startedAt;
 		ApaceCreatorModClient.LOGGER.info(
-				"Imported buildplate '{}' (size {}, offset {}): {} blocks, {} block entities, {} entities in {} ms",
-				plateName, size, metadata.offset(), blocksSet, blockEntities, entities, millis);
-		return new Result(plateName, size, metadata.offset(), metadata.night(), blocksSet, blockEntities, entities);
+				"Imported buildplate '{}' (size {}, offset {}): {} blocks, {} block entities, {} entities{}, {} ms",
+				plateName, size, metadata.offset(), blocksSet, blockEntities, entities,
+				adventure == null ? "" : " (adventure '" + adventure.name() + "')", millis);
+		return new Result(plateName, size, metadata.offset(), metadata.night(), blocksSet, blockEntities,
+				entities, adventure);
 	}
 
 	private static void extractRegionEntries(ZipFile zip, String sourceDirName, Path destDir) throws IOException {

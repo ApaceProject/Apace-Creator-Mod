@@ -4,6 +4,7 @@ import io.github.apaceproject.creatormod.ApaceCreatorModClient;
 import io.github.apaceproject.creatormod.ApaceState;
 import io.github.apaceproject.creatormod.BuildplatePendingCreation;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -93,11 +94,19 @@ public final class BuildplateWorldStart {
 				// final, so the spawn can be derived from it now (the metadata offset
 				// can lie — builds may sit higher/lower or cover the plate center).
 				spawn = resolveSpawn(overworld, size, offset);
-				messages = List.of(Text.literal(
+				messages = new ArrayList<>();
+				messages.add(Text.literal(
 						"Buildplate '" + result.plateName() + "' (" + result.size() + "×" + result.size()
-								+ ") ready. Build inside the border, then open the Game Menu (Esc) → Export. Spawn at "
-								+ coords(spawn) + ".")
+						+ ") ready. Build inside the border, then open the Game Menu (Esc) → Export. Spawn at "
+						+ coords(spawn) + ".")
 						.formatted(Formatting.GREEN));
+				if (result.adventure() != null) {
+					messages.add(Text.literal(
+							"Adventure '" + result.adventure().name() + "' (" + result.adventure().rarity().id()
+							+ ", " + result.adventure().rules().size() + " rule(s)) imported — "
+							+ "/adventure start playtests it, /adventure set edits it.")
+							.formatted(Formatting.AQUA));
+				}
 			} else {
 				offset = BuildplatePresets.PLATE_OFFSET;
 				night = false;
