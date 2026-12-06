@@ -34,7 +34,7 @@ The easiest and fastest way to build Minecraft Earth™ buildplates — a client
 * **Build with full vanilla tools** — the plate is an ordinary singleplayer world; everything placed inside the plate area becomes part of the buildplate, entities included. Your gamemode is never changed.
 * **One hub, everything Buildplate** — the pause menu (and the title screen) has an **Apace Buildplate** button: it shows the current plate status and leads to the export screen and the buildplate library.
 * **Export from the game menu** — the export screen shows a summary of your plate, lets you tweak the ground level and the night flag, and produces a `.buildplate` file (a regular ZIP) in the Apace buildplate format, warning you about blocks Minecraft Earth cannot display. Every export also embeds a **preview render** of the whole plate (`preview.png` inside the file), shown in the export screen and as thumbnails in the buildplate library.
-* **Adventures** — author Minecraft Earth-style adventures on your plate: place a chest and mark it by looking at it (`/adventure set chest`), write trigger rules in command blocks (`adventure trigger when block.is(...) and mobs.cleared() then chest.appear()` — or generate them in [docs/trigger-builder.html](docs/trigger-builder.html)), then playtest in place with `/adventure start|stop|status` (survival mode, mobs awake, chest hidden under its cover). The export carries the adventure as `adventure.json` plus a clean plate for the panel and an authoring part for re-import here. See **[docs/adventures.md](docs/adventures.md)** and **[docs/triggers.md](docs/triggers.md)**.
+* **Adventures** — author Minecraft Earth-style adventures on your plate: place a chest and mark it by looking at it (`/adventure set chest`), write trigger rules in command blocks (`adventure trigger when block.is(...) and mobs.cleared() then chest.appear()` — or generate them in [docs/trigger-builder.html](docs/trigger-builder.html); `/adventure wand` clicks you copy-ready positions instead of typing), then playtest in place with `/adventure start|stop|status` (survival mode, mobs awake, chest hidden under its cover). `/adventure check` validates the adventure before export — the export screen shows the same status line. The export carries the adventure as `adventure.json` plus a clean plate for the panel and an authoring part for re-import here. See **[docs/adventures.md](docs/adventures.md)** and **[docs/triggers.md](docs/triggers.md)**.
 * **Client-side only** — works in regular singleplayer; no server-side mod and no Fabric API required.
 
 ## Requirements
@@ -57,7 +57,7 @@ No releases are published — builds are produced by GitHub Actions on every com
 
 1. **Create** — on the title screen (or in-game) open **Apace Buildplate** → **New singleplayer world…**. On the world creation screen the **Buildplate** world type is preselected; on the **Game** tab, under **Allow Cheats**, pick a **Plate Size** (8×8 Small, 16×16 Medium, 32×32 Adventure) or press **Load Buildplate…** to import an existing buildplate instead, and click **Create New World**. The mod lays out the plate (or places the imported buildplate), sets the border, spawn, time and weather automatically, and greets you with one chat message.
 2. **Build** — treat it like any singleplayer world. Everything placed inside the border ends up in the buildplate.
-3. **Export** — open the game menu (Esc), choose **Apace Buildplate → Export Buildplate (.buildplate)**. Check the summary, adjust the ground level (Y) or the night flag if needed, and hit **Export Buildplate**. The mod writes an Apace buildplate file named `<name>.buildplate` (see [Buildplate format](#buildplate-format)) into the dedicated exports folder `.minecraft/Apace-Creator/Exports/`, shows its file name and an **Open folder** button that reveals that folder.
+3. **Export** — open the game menu (Esc), choose **Apace Buildplate → Export Buildplate (.buildplate)**. Check the summary and the adventure status line, adjust the ground level (Y) or the night flag if needed, and hit **Export Buildplate**. The mod writes an Apace buildplate file named `<name>.buildplate` (see [Buildplate format](#buildplate-format)) into the dedicated exports folder `.minecraft/Apace-Creator/Exports/` and shows its file name — the buildplate library's **Open folder** button reveals the library folder next to it.
 4. **Import** — in the Apace panel, go to **Admin → Import Buildplate** and upload the `.buildplate` file. It becomes a template players can pick.
 5. **Play in AR** — grab the buildplate in the Apace app and place it in the real world.
 
@@ -70,10 +70,14 @@ command blocks (`adventure trigger when block.is(...) and mobs.cleared() then
 chest.appear()` — [docs/trigger-builder.html](docs/trigger-builder.html)
 generates them for you, [docs/triggers.md](docs/triggers.md) is the full
 reference). Whether the chest waits for a trigger or is found by digging is
-inferred from your rules — nothing to configure. `/adventure start` playtests
-it in place (survival mode, mobs awake, chest hidden); the export carries the
-clean playable plate for the Apace panel **and** an `authoring/` part, so the
-file also re-imports in the creator with command blocks and chest intact.
+inferred from your rules — nothing to configure. `/adventure wand` hands out
+the creator wand (right-click a block to copy its position, shift+right-click
+for an area — copy-ready for the trigger syntax), `/adventure check`
+validates the adventure before export, and bare `/adventure` lists every
+command. `/adventure start` playtests it in place (survival mode, mobs awake,
+chest hidden); the export carries the clean playable plate for the Apace
+panel **and** an `authoring/` part, so the file also re-imports in the
+creator with command blocks and chest intact.
 
 * **[docs/adventures.md](docs/adventures.md)** — quickstart, the chest, the `.buildplate` layout, commands, loot.
 * **[docs/triggers.md](docs/triggers.md)** — every trigger condition and action, with DSL and JSON forms.
@@ -130,7 +134,7 @@ Key rules of the format:
 * The mod's importer accepts **both** `.buildplate` and `.zip` files — same container, same parsing.
 * The format allows **additional entries** beyond the documented set (extra data, future improvements). Readers must **ignore or drop unknown entries** — the mod's importer and the Apace panel both do, so files with extra entries stay fully valid.
 
-Every export lands in the dedicated exports folder `.minecraft/Apace-Creator/Exports/` (created on demand) — the **Open folder** button on the export screen reveals it in your file explorer.
+Every export lands in the dedicated exports folder `.minecraft/Apace-Creator/Exports/` (created on demand), a sibling of the buildplate library folder — the library screen's **Open folder** button reveals the library folder.
 
 `preview.png` is a 512×512 render of the whole plate, written at export time from a dedicated camera pass (corner view, 30° downward tilt, daytime, the entire plate framed) — not a screenshot of the player's screen. It is optional: consumers that only understand the base format (like the Apace panel importer) drop unknown entries, and older exports without a preview stay fully valid. The mod's own library and export screens display it as a thumbnail.
 

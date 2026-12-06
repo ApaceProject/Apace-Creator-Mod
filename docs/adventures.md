@@ -31,7 +31,9 @@ Reference material:
    and never reach Minecraft Earth. [docs/trigger-builder.html](trigger-builder.html)
    writes the statements for you; all syntax: [docs/triggers.md](triggers.md).
    Positions are your buildplate world's coordinates (the plate is centered on
-   0, 0). For example, this block reveals the chest — with a pling — when the
+   0, 0). `/adventure wand` hands you the creator wand: right-click a block to
+   copy its position, shift+right-click two blocks for an area — no typing.
+   For example, this block reveals the chest — with a pling — when the
    lever at (-3, 10, -3) is flipped:
    ```
    adventure trigger when block.is(-3 10 -3, minecraft:lever[powered=true]) then chest.appear() + sound.play(minecraft:block.note_block.pling)
@@ -47,17 +49,19 @@ Reference material:
    /adventure set name The Lever Cellar
    /adventure set rarity rare
    ```
-5. **Playtest** — `/adventure start`. You drop into survival, mobs wake up,
-   command blocks vanish and the chest goes into hiding. Play it through,
-   then `/adventure stop` restores the authoring world exactly (command blocks
-   back, chest cell back, mobs frozen, your game mode back).
+5. **Check & playtest** — `/adventure check` prints the adventure summary or
+   every problem, numbered; then `/adventure start` drops you into survival:
+   mobs wake up, command blocks vanish and the chest goes into hiding. Play it
+   through, then `/adventure stop` restores the authoring world exactly
+   (command blocks back, chest cell back, mobs frozen, your game mode back).
 6. **Export** — game menu → **Apace Buildplate → Export Buildplate
    (.buildplate)**. The file lands in `.minecraft/Apace-Creator/Exports/`;
    upload it in the Apace panel (**Admin → Import Buildplate**) and it becomes
    a playable adventure template on your server.
 
-An adventure that playtests cleanly exports cleanly: both flows validate the
-same authored spec and refuse with a readable reason otherwise.
+Bare `/adventure` lists every command. An adventure that playtests cleanly
+exports cleanly: both flows validate the same authored spec and refuse with a
+readable reason otherwise — and the export screen shows the same status line.
 
 ## The chest
 
@@ -101,6 +105,7 @@ All commands run in the buildplate world (singleplayer / LAN).
 
 | Command | What it does |
 | --- | --- |
+| `/adventure` or `/adventure help` | The command list |
 | `/adventure start` | Arms a playtest: survival mode, mobs awake, chest hidden, command blocks compiled in |
 | `/adventure stop` | Ends the playtest and restores the authoring world exactly |
 | `/adventure status` | Playtest progress (which rules fired) or the authored adventure summary |
@@ -108,6 +113,8 @@ All commands run in the buildplate world (singleplayer / LAN).
 | `/adventure set author <text>` | Author name |
 | `/adventure set rarity <common\|uncommon\|rare\|epic>` | Rarity tier — drives the chest loot |
 | `/adventure set chest` | Marks the chest you are looking at (raycast, ~6 blocks; plain or trapped chest) |
+| `/adventure check` | Validates the adventure before export — every problem, numbered |
+| `/adventure wand` | Gives the creator wand: right-click a block to copy its position, shift+right-click for an area |
 
 ## Playtest chest loot (per rarity)
 
