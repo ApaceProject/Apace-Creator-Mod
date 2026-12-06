@@ -11,6 +11,7 @@ import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.text.MutableText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.hit.BlockHitResult;
@@ -26,6 +27,8 @@ import org.jetbrains.annotations.Nullable;
  * playtesting.
  *
  * <pre>
+ * /adventure (help)
+ * /adventure help
  * /adventure start
  * /adventure stop
  * /adventure status
@@ -45,6 +48,7 @@ public final class AdventureCommand {
 
 	public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
 		dispatcher.register(CommandManager.literal("adventure")
+				.executes(ctx -> help(ctx.getSource()))
 				.then(CommandManager.literal("start").executes(ctx -> {
 					return reply(ctx.getSource(), AdventureRuntime.start(ctx.getSource().getServer()));
 				}))
@@ -52,6 +56,7 @@ public final class AdventureCommand {
 					return reply(ctx.getSource(), AdventureRuntime.stop(ctx.getSource().getServer()));
 				}))
 				.then(CommandManager.literal("status").executes(ctx -> status(ctx.getSource())))
+				.then(CommandManager.literal("help").executes(ctx -> help(ctx.getSource())))
 				.then(CommandManager.literal("check").executes(ctx -> check(ctx.getSource())))
 				.then(CommandManager.literal("set")
 						.then(CommandManager.literal("name")
@@ -138,6 +143,40 @@ public final class AdventureCommand {
 
 	private static int reply(ServerCommandSource source, String message) {
 		source.sendFeedback(() -> Text.literal(message).formatted(Formatting.GREEN), false);
+		return 1;
+	}
+
+	/**
+	 * {@code /adventure} and {@code /adventure help}: the short, colored list
+	 * of every subcommand with a one-line description, plus where the full
+	 * trigger syntax lives. Replaces brigadier's bare-usage reply. Pure text
+	 * building so it stays unit-testable.
+	 */
+	public static Text help() {
+		MutableText text = Text.literal("Apace adventures — /adventure <subcommand>:").formatted(Formatting.WHITE);
+		text.append(helpLine("  /adventure start",
+				"Arm a playtest: survival mode, mobs awake, chest hidden."));
+		text.append(helpLine("  /adventure stop",
+				"End the playtest and restore the authoring world exactly."));
+		text.append(helpLine("  /adventure status",
+				"Playtest progress (which rules fired) or the authored summary."));
+		text.append(helpLine("  /adventure set name|author|rarity|chest",
+				"Adventure metadata — rarity drives the chest loot."));
+		text.append(helpLine("  /adventure check",
+				"Validate the adventure before exporting: every problem, numbered."));
+		text.append(Text.literal("\n  Trigger syntax: docs/triggers.md · generator: docs/trigger-builder.html")
+				.formatted(Formatting.YELLOW));
+		return text;
+	}
+
+	/** One help entry: an aqua command and its gray one-line description. */
+	private static MutableText helpLine(String command, String description) {
+		return Text.literal("\n").append(Text.literal(command).formatted(Formatting.AQUA))
+				.append(Text.literal(" — " + description).formatted(Formatting.GRAY));
+	}
+
+	private static int help(ServerCommandSource source) {
+		source.sendFeedback(AdventureCommand::help, false);
 		return 1;
 	}
 
