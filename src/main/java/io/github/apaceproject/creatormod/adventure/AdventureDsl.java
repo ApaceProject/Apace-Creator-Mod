@@ -13,6 +13,7 @@ import java.util.Objects;
  * <pre>
  * adventure trigger when block.mined(10 4 2) then chest.appear() + sound.play(minecraft:block.note_block.pling)
  * adventure trigger when block.is(-3 -6 -3, minecraft:lever[powered=true]) and mobs.cleared() then chest.appear()
+ * adventure trigger when player.joined() then message.show(Welcome to my adventure!)
  * </pre>
  *
  * <ul>
@@ -128,7 +129,9 @@ public final class AdventureDsl {
 				return new Statement.Trigger(merged, actions);
 			}
 			default -> throw new DslParseException(
-					"'" + kind + "' is not 'trigger' (expected: adventure trigger when <condition> then <action>)");
+					"'" + kind + "' is not 'trigger' (expected: adventure trigger when <condition> then <action>) —"
+							+ " a welcome message is an ordinary rule: adventure trigger when player.joined()"
+							+ " then message.show(Welcome to my adventure!)");
 		}
 	}
 
@@ -253,10 +256,13 @@ public final class AdventureDsl {
 				case "chest.found":
 					expectNoArgs(call);
 					return Condition.builder().chestFound().build();
+				case "player.joined":
+					expectNoArgs(call);
+					return Condition.builder().playerJoined().build();
 				default:
 					throw new DslParseException("unknown condition '" + call.name()
 							+ "' (known: block.mined, block.placed, block.used, block.removed, "
-							+ "block.replaced, block.is, mobs.cleared, mob.killed, chest.found)");
+							+ "block.replaced, block.is, mobs.cleared, mob.killed, chest.found, player.joined)");
 			}
 		} catch (IllegalArgumentException e) {
 			throw e instanceof DslParseException ? (DslParseException) e
@@ -281,6 +287,9 @@ public final class AdventureDsl {
 		}
 		if (part.chestFound() != null) {
 			builder.chestFound();
+		}
+		if (part.playerJoined() != null) {
+			builder.playerJoined();
 		}
 		return builder;
 	}

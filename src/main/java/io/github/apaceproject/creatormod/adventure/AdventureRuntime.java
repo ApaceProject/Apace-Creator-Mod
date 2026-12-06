@@ -130,6 +130,9 @@ public final class AdventureRuntime {
 			player.changeGameMode(GameMode.SURVIVAL);
 		}
 		ACTIVE.put(world, armed);
+		// The very first tick latches playerJoined for anyone already standing on
+		// the plate, so a welcome rule (player.joined() then message.show(...))
+		// fires immediately when the playtest begins.
 		armed.session.tick();
 		broadcast(server, "Adventure '" + built.spec().name() + "' (" + built.spec().rarity().id()
 				+ ") started — " + built.spec().rules().size() + " rule(s) armed, testers are in survival. /adventure stop ends it.", Formatting.GREEN);
@@ -264,6 +267,20 @@ public final class AdventureRuntime {
 			int count = 0;
 			for (Entity entity : this.world.iterateEntities()) {
 				if (entity instanceof Monster && box.intersects(entity.getBoundingBox())) {
+					count++;
+				}
+			}
+			return count;
+		}
+
+		@Override
+		public int playersOnPlate() {
+			int plateMin = -this.size / 2;
+			int plateMax = this.size / 2 - 1;
+			int count = 0;
+			for (ServerPlayerEntity player : this.world.getPlayers()) {
+				if (player.getX() >= plateMin && player.getX() <= plateMax + 1
+						&& player.getZ() >= plateMin && player.getZ() <= plateMax + 1) {
 					count++;
 				}
 			}

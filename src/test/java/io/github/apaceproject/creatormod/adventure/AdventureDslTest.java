@@ -49,7 +49,8 @@ class AdventureDslTest {
 						+ "and block.replaced(10 11 12, minecraft:oak_stairs[facing=east,half=top]) "
 						+ "and mobs.cleared(-16 -64 -16, 16 320 16) "
 						+ "and mob.killed(123e4567-e89b-12d3-a456-426614174000) "
-						+ "and chest.found() then chest.appear()");
+						+ "and chest.found() "
+						+ "and player.joined() then chest.appear()");
 		assertEquals(new Pos(1, 2, 3), trigger.when().blockUsed().get(0));
 		assertEquals(new Pos(4, 5, 6), trigger.when().blockPlaced().get(0));
 		assertEquals(new Pos(7, 8, 9), trigger.when().blockRemoved().get(0));
@@ -59,6 +60,7 @@ class AdventureDslTest {
 		assertEquals(new Pos(16, 320, 16), trigger.when().mobsClearedArea().to());
 		assertEquals("123e4567-e89b-12d3-a456-426614174000", trigger.when().mobKilled().get(0));
 		assertEquals(true, trigger.when().chestFound());
+		assertEquals(true, trigger.when().playerJoined());
 	}
 
 	@Test
@@ -78,6 +80,17 @@ class AdventureDslTest {
 		assertEquals(3, trigger.actions().get(3).count());
 		assertEquals(new Pos(10, 11, 12), trigger.actions().get(4).pos());
 		assertEquals("The cellar door creaks open...", trigger.actions().get(5).text());
+	}
+
+	@Test
+	void parsesPlayerJoined() {
+		AdventureDsl.Statement statement = AdventureDsl.parse(
+				"adventure trigger when player.joined() then message.show(Welcome to my adventure!)");
+		AdventureDsl.Statement.Trigger trigger = assertInstanceOf(AdventureDsl.Statement.Trigger.class, statement);
+		assertEquals(true, trigger.when().playerJoined());
+		assertEquals(1, trigger.actions().size());
+		assertEquals(Action.Type.MESSAGE, trigger.actions().get(0).type());
+		assertEquals("Welcome to my adventure!", trigger.actions().get(0).text());
 	}
 
 	@Test
@@ -108,8 +121,10 @@ class AdventureDslTest {
 				() -> AdventureDsl.parse("adventure trigger when block.mined(1 2) then chest.appear()"));
 		assertThrows(AdventureDsl.DslParseException.class,
 				() -> AdventureDsl.parse("adventure trigger when block.mined(1 2 3) then block.set(4 5 6)"));
-		// The start-message DSL is gone: 'start' is not a statement anymore.
-		assertThrows(AdventureDsl.DslParseException.class, () -> AdventureDsl.parse("adventure start"));
+		assertThrows(AdventureDsl.DslParseException.class,
+				() -> AdventureDsl.parse("adventure start"));
+		// The start-message DSL is gone: 'start' is not a statement anymore — a
+		// welcome message is an ordinary player.joined() rule.
 		assertThrows(AdventureDsl.DslParseException.class,
 				() -> AdventureDsl.parse("adventure start message.show(Beware the cellar.)"));
 	}

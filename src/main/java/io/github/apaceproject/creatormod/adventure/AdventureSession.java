@@ -33,9 +33,14 @@ public final class AdventureSession {
 
 	/**
 	 * One evaluation pass: every unfired rule whose condition holds right now
-	 * fires its actions exactly once.
+	 * fires its actions exactly once. First, any player inside the plate
+	 * bounds latches {@code playerJoined} (a player standing on the plate when
+	 * the playtest begins is joined from the very first tick).
 	 */
 	public void tick() {
+		if (this.probe.playersOnPlate() > 0) {
+			this.events.notePlayerJoined();
+		}
 		for (Rule rule : this.spec.rules()) {
 			if (this.firedRules.contains(rule.id())) {
 				continue;

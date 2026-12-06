@@ -103,6 +103,7 @@ when **every** one of them holds (see [AND semantics](#and-semantics)).
 | `mobs.cleared()` | live | no monsters are alive anywhere on the plate |
 | `mobs.cleared(x1 y1 z1, x2 y2 z2)` | live | no monsters are alive inside the box from..to |
 | `chest.found()` | latched | the adventure chest's hiding cell was mined through/uncovered |
+| `player.joined()` | latched | any player is inside the plate bounds — true from the first tick someone is on the plate |
 
 Details and examples:
 
@@ -141,6 +142,16 @@ no rule fires `chest.appear()`, that is the moment the chest is revealed; when
 a rule does, it can latch early (digging then leaves a hole), so use it for
 optional "you're close!" hints rather than gating the chest.
 
+```
+adventure trigger when player.joined() then message.show(Welcome to my adventure!)
+```
+`player.joined` latches on the first tick **any** player stands inside the
+plate bounds (the same footprint the plate-wide monster checks use). A tester
+already on the plate when the playtest begins is joined from the very first
+tick, so this fires right after `/adventure start` — it is the ordinary-rule
+way to greet players (the old `adventure start message.show(...)` syntax is
+gone; there are no start actions, only trigger rules).
+
 ### AND semantics
 
 ```
@@ -168,6 +179,7 @@ Examples:
 adventure trigger when block.mined(-1 10 -1) then mob.spawn(minecraft:zombie, -1 12 -1, 2) + sound.play(minecraft:entity.zombie.ambient)
 adventure trigger when mobs.cleared() then chest.appear() + sound.play(minecraft:block.note_block.pling) + message.show(Clear!)
 adventure trigger when block.used(2 10 2) then block.set(3 11 3, minecraft:redstone_lamp[lit=true]) + sound.play(minecraft:block.lever.click)
+adventure trigger when player.joined() then message.show(The old inn hides a cellar. Something stirs below...)
 ```
 
 Notes:
@@ -204,6 +216,7 @@ semantics):
 | `mobs.cleared()` | `{"mobsCleared": true}` |
 | `mobs.cleared(a, b)` | `{"mobsClearedArea": {"from": [x,y,z], "to": [x,y,z]}}` |
 | `chest.found()` | `{"chestFound": true}` |
+| `player.joined()` | `{"playerJoined": true}` |
 
 **Actions** — one object per action, keyed by the action name:
 
@@ -254,10 +267,12 @@ adventure trigger when mobs.cleared() then door.open()
 
 adventure trigger when lever.pulled(-3 8 -3) then chest.appear()
 → unknown condition 'lever.pulled' (known: block.mined, block.placed, block.used,
-  block.removed, block.replaced, block.is, mobs.cleared, mob.killed, chest.found)
+  block.removed, block.replaced, block.is, mobs.cleared, mob.killed, chest.found, player.joined)
 
 adventure start message.show(The cellar door creaks open...)
-→ 'start' is not 'trigger' (expected: adventure trigger when <condition> then <action>)
+→ 'start' is not 'trigger' (expected: adventure trigger when <condition> then <action>) —
+  a welcome message is an ordinary rule: adventure trigger when player.joined()
+  then message.show(Welcome to my adventure!)
 
 adventure trigger when block.is(-3 8 -3, minecraft:lever[powered=treu]) then chest.appear()
 → Adventure has problems: rule 'cb_2_3_0' is 'minecraft:lever[powered=treu]' is not a known block state

@@ -13,10 +13,10 @@ import java.util.Set;
  * needs at least one). Two kinds of parts exist:
  * <ul>
  *   <li><b>Latched events</b> ({@code blockMined}, {@code blockPlaced},
- *       {@code blockUsed}, {@code mobKilled}, {@code chestFound}) — they
- *       become true when the event happens during play and stay true
- *       afterwards (the player mined the block once; that fact does not
- *       change if the block is replaced).</li>
+ *       {@code blockUsed}, {@code mobKilled}, {@code chestFound},
+ *       {@code playerJoined}) — they become true when the event happens
+ *       during play and stay true afterwards (the player mined the block
+ *       once; that fact does not change if the block is replaced).</li>
  *   <li><b>Live state checks</b> ({@code blocks.cells}, {@code blockRemoved},
  *       {@code blockReplaced}, {@code mobsCleared}, {@code mobsClearedArea})
  *       — they are re-checked against the world every time the condition is
@@ -49,6 +49,8 @@ public final class Condition {
 	private final Area mobsClearedArea;
 	/** Latched: the hidden chest was found (cover dug through / uncovered). */
 	private final Boolean chestFound;
+	/** Latched: any player set foot inside the plate bounds. */
+	private final Boolean playerJoined;
 
 	private Condition(Builder builder) {
 		this.blockCells = List.copyOf(builder.blockCells);
@@ -61,6 +63,7 @@ public final class Condition {
 		this.mobsCleared = builder.mobsCleared;
 		this.mobsClearedArea = builder.mobsClearedArea;
 		this.chestFound = builder.chestFound;
+		this.playerJoined = builder.playerJoined;
 	}
 
 	public List<Cell> blockCells() {
@@ -103,12 +106,16 @@ public final class Condition {
 		return this.chestFound;
 	}
 
+	public Boolean playerJoined() {
+		return this.playerJoined;
+	}
+
 	/** A condition with no parts never fires. */
 	public boolean isEmpty() {
 		return this.blockCells.isEmpty() && this.blockMined.isEmpty() && this.blockPlaced.isEmpty()
 				&& this.blockUsed.isEmpty() && this.blockRemoved.isEmpty() && this.blockReplaced.isEmpty()
 				&& this.mobKilled.isEmpty() && this.mobsCleared == null && this.mobsClearedArea == null
-				&& this.chestFound == null;
+				&& this.chestFound == null && this.playerJoined == null;
 	}
 
 	@Override
@@ -123,14 +130,15 @@ public final class Condition {
 				&& other.mobKilled.equals(this.mobKilled)
 				&& Objects.equals(other.mobsCleared, this.mobsCleared)
 				&& Objects.equals(other.mobsClearedArea, this.mobsClearedArea)
-				&& Objects.equals(other.chestFound, this.chestFound);
+				&& Objects.equals(other.chestFound, this.chestFound)
+				&& Objects.equals(other.playerJoined, this.playerJoined);
 	}
 
 	@Override
 	public int hashCode() {
 		return Objects.hash(this.blockCells, this.blockMined, this.blockPlaced, this.blockUsed,
 				this.blockRemoved, this.blockReplaced, this.mobKilled, this.mobsCleared,
-				this.mobsClearedArea, this.chestFound);
+				this.mobsClearedArea, this.chestFound, this.playerJoined);
 	}
 
 	/**
@@ -183,6 +191,9 @@ public final class Condition {
 		if (this.chestFound != null && !events.chestFound()) {
 			return false;
 		}
+		if (this.playerJoined != null && !events.playerJoined()) {
+			return false;
+		}
 		return true;
 	}
 
@@ -213,6 +224,7 @@ public final class Condition {
 		private Boolean mobsCleared;
 		private Area mobsClearedArea;
 		private Boolean chestFound;
+		private Boolean playerJoined;
 
 		private Builder() {
 		}
@@ -275,6 +287,11 @@ public final class Condition {
 			return this;
 		}
 
+		public Builder playerJoined() {
+			this.playerJoined = true;
+			return this;
+		}
+
 		public Condition build() {
 			return new Condition(this);
 		}
@@ -290,6 +307,13 @@ public final class Condition {
 
 		/** How many monsters are alive inside the given plate-relative box. */
 		int monstersInArea(Pos from, Pos to);
+
+		/**
+		 * How many players are inside the plate bounds right now (the same
+		 * footprint the plate-wide monster checks use) — {@code player.joined()}
+		 * latches the first tick this is above zero.
+		 */
+		int playersOnPlate();
 	}
 
 	/** The latched events of one playtest session. */
@@ -299,6 +323,7 @@ public final class Condition {
 		private final Set<Pos> used = new LinkedHashSet<>();
 		private final Set<String> killed = new LinkedHashSet<>();
 		private volatile boolean chestFound;
+		private volatile boolean playerJoined;
 
 		public void noteMined(Pos pos) {
 			this.mined.add(pos);
@@ -320,6 +345,10 @@ public final class Condition {
 			this.chestFound = true;
 		}
 
+		public void notePlayerJoined() {
+			this.playerJoined = true;
+		}
+
 		public Set<Pos> mined() {
 			return new HashSet<>(this.mined);
 		}
@@ -338,6 +367,10 @@ public final class Condition {
 
 		public boolean chestFound() {
 			return this.chestFound;
+		}
+
+		public boolean playerJoined() {
+			return this.playerJoined;
 		}
 	}
 }

@@ -205,6 +205,9 @@ public final class AdventureJson {
 		if (when.has("chestFound") && when.get("chestFound").isJsonPrimitive()) {
 			builder.chestFound();
 		}
+		if (when.has("playerJoined") && when.get("playerJoined").isJsonPrimitive()) {
+			builder.playerJoined();
+		}
 		Condition condition = builder.build();
 		if (condition.isEmpty()) {
 			throw new IllegalArgumentException(where + " has no conditions");
@@ -291,6 +294,9 @@ public final class AdventureJson {
 		}
 		if (condition.chestFound() != null) {
 			when.addProperty("chestFound", true);
+		}
+		if (condition.playerJoined() != null) {
+			when.addProperty("playerJoined", true);
 		}
 		return when;
 	}

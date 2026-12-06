@@ -10,14 +10,16 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The playtest engine's evaluation logic against a fake world: rules fire
- * exactly once, latched events stick, live checks track the world, and ANDed
- * conditions need every part.
+ * exactly once, latched events stick, live checks track the world, ANDed
+ * conditions need every part, and player.joined() latches the first tick
+ * anyone is on the plate.
  */
 class AdventureSessionTest {
 	private static final class FakeWorld implements Condition.WorldProbe {
 		final Map<Pos, String> blocks = new HashMap<>();
 		int monstersInPlate;
 		int monstersInArea;
+		int playersOnPlate;
 
 		@Override
 		public String blockAt(Pos pos) {
@@ -32,6 +34,11 @@ class AdventureSessionTest {
 		@Override
 		public int monstersInArea(Pos from, Pos to) {
 			return this.monstersInArea;
+		}
+
+		@Override
+		public int playersOnPlate() {
+			return this.playersOnPlate;
 		}
 	}
 
@@ -95,6 +102,39 @@ class AdventureSessionTest {
 		world.monstersInPlate = 0;
 		session.tick();
 		assertEquals(List.of("chest"), executor.log);
+	}
+
+	@Test
+	void welcomeRuleFiresOnTheFirstTickWhenAPlayerIsOnThePlate() {
+		FakeWorld world = new FakeWorld();
+		world.playersOnPlate = 1; // the tester stands on the plate as the playtest begins
+		RecordingExecutor executor = new RecordingExecutor();
+		AdventureSession session = new AdventureSession(spec(List.of(new Rule("welcome",
+				Condition.builder().playerJoined().build(),
+				List.of(Action.message("Welcome to my adventure!"))))), world, executor);
+
+		session.tick();
+		session.tick();
+		assertEquals(List.of("message"), executor.log);
+	}
+
+	@Test
+	void playerJoinedLatchesWhenAPlayerArrivesAndSticksAfterTheyLeave() {
+		FakeWorld world = new FakeWorld();
+		world.playersOnPlate = 0;
+		RecordingExecutor executor = new RecordingExecutor();
+		AdventureSession session = new AdventureSession(spec(List.of(new Rule("welcome",
+				Condition.builder().playerJoined().build(),
+				List.of(Action.message("Welcome!"))))), world, executor);
+
+		session.tick();
+		assertTrue(executor.log.isEmpty()); // nobody on the plate yet
+		world.playersOnPlate = 1;
+		session.tick();
+		assertEquals(List.of("message"), executor.log);
+		world.playersOnPlate = 0; // the player leaves — the latch sticks, the rule never re-fires
+		session.tick();
+		assertEquals(List.of("message"), executor.log);
 	}
 
 	@Test

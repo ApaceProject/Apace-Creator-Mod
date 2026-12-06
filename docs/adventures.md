@@ -36,6 +36,12 @@ Reference material:
    ```
    adventure trigger when block.is(-3 10 -3, minecraft:lever[powered=true]) then chest.appear() + sound.play(minecraft:block.note_block.pling)
    ```
+   And this one greets the players the moment anyone steps onto the plate
+   (a tester already standing there when the playtest begins is greeted
+   immediately) — a welcome message is just an ordinary rule:
+   ```
+   adventure trigger when player.joined() then message.show(The old inn hides a cellar. Something stirs below...)
+   ```
 4. **Set name and rarity** (optional; rarity drives the chest loot):
    ```
    /adventure set name The Lever Cellar

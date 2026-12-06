@@ -66,6 +66,7 @@ class AdventureJsonTest {
 								.mobKilled("123e4567-e89b-12d3-a456-426614174000")
 								.mobsClearedArea(new Pos(-16, -64, -16), new Pos(16, 320, 16))
 								.chestFound()
+								.playerJoined()
 								.build(),
 								List.of(
 										Action.chest(),
@@ -140,6 +141,21 @@ class AdventureJsonTest {
 				""");
 		assertEquals(new Pos(0, 10, 0), spec.chest().pos());
 		assertFalse(AdventureJson.write(spec).contains("mode"), "mode never travels anymore");
+	}
+
+	@Test
+	void toleratesTheLegacyStartField() {
+		// Older exports carried authored "start" actions; that DSL is gone —
+		// the reader ignores the key and keeps the rules intact.
+		AdventureSpec spec = AdventureJson.parse("""
+				{ "format": 1, "template": "t", "name": "N", "rarity": "common",
+				  "start": [ { "message": { "text": "Beware the cellar." } } ],
+				  "rules": [ { "id": "cb_0_10_0",
+				    "when": { "playerJoined": true },
+				    "then": [ { "message": { "text": "Welcome to my adventure!" } } ] } ] }
+				""");
+		assertTrue(AdventureJson.write(spec).contains("\"playerJoined\":true"));
+		assertFalse(AdventureJson.write(spec).contains("\"start\""), "start never travels anymore");
 	}
 
 	@Test
