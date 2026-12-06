@@ -102,6 +102,18 @@ class AdventureJsonTest {
 	}
 
 	@Test
+	void chestModeDefaultsToFromStart() {
+		// A chest without an explicit "mode" is findable from the start — the
+		// classic Earth adventure chest that ships with the plate (docs/adventures.md).
+		AdventureSpec spec = AdventureJson.parse("""
+				{ "format": 1, "template": "t", "name": "N", "rarity": "common",
+				  "chest": { "pos": [0, 10, 0], "carrier": "minecraft:stone", "cover": "minecraft:cobblestone" },
+				  "start": [], "rules": [] }
+				""");
+		assertEquals(ChestMode.FROM_START, spec.chest().mode());
+	}
+
+	@Test
 	void rejectsMalformedDocumentsWithReadableReasons() {
 		assertThrows(IllegalArgumentException.class, () -> AdventureJson.parse("not json"));
 		assertThrows(IllegalArgumentException.class, () -> AdventureJson.parse("{\"format\":2}"));

@@ -85,7 +85,7 @@ public final class AdventureJson {
 			BlockSpec cover = BlockSpec.parse(expectString(chestJson, "chest", "cover"));
 			ChestMode mode = rootHas(chestJson, "mode")
 					? ChestMode.parse(expectString(chestJson, "chest", "mode"))
-					: ChestMode.AFTER_TRIGGER;
+					: ChestMode.FROM_START;
 			chest = new ChestSpec(pos, carrier, cover, mode);
 		}
 		List<Action> start = new ArrayList<>();

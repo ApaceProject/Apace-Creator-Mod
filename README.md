@@ -34,6 +34,7 @@ The easiest and fastest way to build Minecraft Earth™ buildplates — a client
 * **Build with full vanilla tools** — the plate is an ordinary singleplayer world; everything placed inside the plate area becomes part of the buildplate, entities included. Your gamemode is never changed.
 * **One hub, everything Buildplate** — the pause menu (and the title screen) has an **Apace Buildplate** button: it shows the current plate status and leads to the export screen and the buildplate library.
 * **Export from the game menu** — the export screen shows a summary of your plate, lets you tweak the ground level and the night flag, and produces a `.buildplate` file (a regular ZIP) in the Apace buildplate format, warning you about blocks Minecraft Earth cannot display. Every export also embeds a **preview render** of the whole plate (`preview.png` inside the file), shown in the export screen and as thumbnails in the buildplate library.
+* **Adventures** — author Minecraft Earth-style adventures on your plate: trigger rules written in command blocks (`adventure trigger when block.is(...) and mobs.cleared() then chest.appear()`), a hidden chest with per-rarity loot, `/adventure start|stop|status` playtests where mobs wake up, and the compiled adventure travels inside the export as `adventure.json`. See **[docs/adventures.md](docs/adventures.md)** and **[docs/triggers.md](docs/triggers.md)**.
 * **Client-side only** — works in regular singleplayer; no server-side mod and no Fabric API required.
 
 ## Requirements
@@ -59,6 +60,22 @@ No releases are published — builds are produced by GitHub Actions on every com
 3. **Export** — open the game menu (Esc), choose **Apace Buildplate → Export Buildplate (.buildplate)**. Check the summary, adjust the ground level (Y) or the night flag if needed, and hit **Export Buildplate**. The mod writes an Apace buildplate file named `<name>.buildplate` (see [Buildplate format](#buildplate-format)) into the dedicated exports folder `.minecraft/Apace-Creator/Exports/`, shows its file name and an **Open folder** button that reveals that folder.
 4. **Import** — in the Apace panel, go to **Admin → Import Buildplate** and upload the `.buildplate` file. It becomes a template players can pick.
 5. **Play in AR** — grab the buildplate in the Apace app and place it in the real world.
+
+## Adventures
+
+Buildplates can carry a full Minecraft Earth-style adventure — hidden chest,
+trigger rules, mobs, per-rarity loot. Author it on the plate with command
+blocks and the `/adventure` commands, playtest it in place (the mobs wake up,
+the chest hides under its cover), and export: the adventure travels inside the
+`.buildplate` file as `adventure.json`, while the authoring command blocks are
+stripped from the exported region data. Full guides:
+
+* **[docs/adventures.md](docs/adventures.md)** — how adventures worked in
+  Minecraft Earth (with sources), the `adventure.json` schema, the `/adventure`
+  commands, playtest semantics, export/import, and the complete
+  *The Lever Cellar* example from zero to export.
+* **[docs/triggers.md](docs/triggers.md)** — the command-block DSL reference:
+  every trigger condition and action, with DSL and JSON forms.
 
 ## Buildplate library
 
