@@ -3,6 +3,9 @@ package io.github.apaceproject.creatormod.adventure;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import io.github.apaceproject.creatormod.ApaceState;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.block.ChestBlock;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
@@ -19,7 +22,8 @@ import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * The {@code /adventure} command family for playtesting and metadata.
+ * The {@code /adventure} command family for authoring, validation and
+ * playtesting.
  *
  * <pre>
  * /adventure start
@@ -29,6 +33,7 @@ import org.jetbrains.annotations.Nullable;
  * /adventure set author <text>
  * /adventure set rarity <common|uncommon|rare|epic>
  * /adventure set chest          (while looking at the placed chest)
+ * /adventure check
  * </pre>
  */
 public final class AdventureCommand {
@@ -47,6 +52,7 @@ public final class AdventureCommand {
 					return reply(ctx.getSource(), AdventureRuntime.stop(ctx.getSource().getServer()));
 				}))
 				.then(CommandManager.literal("status").executes(ctx -> status(ctx.getSource())))
+				.then(CommandManager.literal("check").executes(ctx -> check(ctx.getSource())))
 				.then(CommandManager.literal("set")
 						.then(CommandManager.literal("name")
 								.then(CommandManager.argument("name", StringArgumentType.greedyString())
@@ -131,6 +137,50 @@ public final class AdventureCommand {
 	}
 
 	private static int reply(ServerCommandSource source, String message) {
+		source.sendFeedback(() -> Text.literal(message).formatted(Formatting.GREEN), false);
+		return 1;
+	}
+
+	/**
+	 * {@code /adventure check}: builds the authored adventure and reports it —
+	 * the green summary when everything is fine, otherwise every problem,
+	 * numbered, each naming the command block's position where possible.
+	 * This is the validation pass before exporting.
+	 */
+	private static int check(ServerCommandSource source) {
+		ServerWorld world = world(source);
+		List<AdventureCheck.Source> scanned = AdventureCheck.sources(
+				AdventureAuthoring.findCommandBlocks(world, ApaceState.get(world).getSize()));
+		List<String> problems = new ArrayList<>(AdventureCheck.parseProblems(scanned));
+		AdventureSpec spec = null;
+		if (problems.isEmpty()) {
+			try {
+				AdventureAuthoring.Built built = AdventureAuthoring.build(source.getServer());
+				spec = built.spec();
+				if (spec != null) {
+					problems.addAll(AdventureAuthoring.validate(world, spec));
+					problems.addAll(AdventureCheck.logicProblems(spec));
+				}
+			} catch (IllegalArgumentException e) {
+				problems.add(e.getMessage());
+			}
+		}
+		if (!problems.isEmpty()) {
+			StringBuilder text = new StringBuilder(AdventureCheck.problemHeadline(problems.size()));
+			for (int i = 0; i < problems.size(); i++) {
+				text.append("\n ").append(i + 1).append(". ").append(problems.get(i));
+			}
+			text.append("\n").append(AdventureCheck.fixHint());
+			source.sendError(Text.literal(text.toString()));
+			return 0;
+		}
+		if (spec == null) {
+			source.sendFeedback(() -> Text.literal(
+					"Nothing authored yet — place a chest and adventure command blocks (docs/adventures.md).")
+					.formatted(Formatting.YELLOW), false);
+			return 1;
+		}
+		String message = String.join("\n", AdventureCheck.okReport(spec));
 		source.sendFeedback(() -> Text.literal(message).formatted(Formatting.GREEN), false);
 		return 1;
 	}
