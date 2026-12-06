@@ -10,9 +10,10 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Per-world adventure authoring metadata, persisted in the world folder as
  * {@code data/apace_adventure.dat}: the {@code /adventure set} values (name,
- * author, rarity, chest position/carrier/cover, chest mode) plus, for worlds
- * created from an imported buildplate, the imported adventure document (its
- * rules are the fallback when the world has no adventure command blocks).
+ * author, rarity, chest position and its optional carrier/cover overrides)
+ * plus, for worlds created from an imported buildplate, the imported
+ * adventure document (its rules are the fallback when the world has no
+ * adventure command blocks).
  */
 public class AdventureState extends PersistentState {
 	public static final String STATE_ID = "apace_adventure";
@@ -28,7 +29,6 @@ public class AdventureState extends PersistentState {
 	@Nullable private int[] chestPos;
 	@Nullable private String chestCarrier;
 	@Nullable private String chestCover;
-	@Nullable private String chestModeId;
 	@Nullable private String importedAdventure;
 
 	public static AdventureState get(ServerWorld world) {
@@ -44,7 +44,7 @@ public class AdventureState extends PersistentState {
 				? new int[]{nbt.getInt("chestX"), nbt.getInt("chestY"), nbt.getInt("chestZ")} : null;
 		state.chestCarrier = nbt.contains("chestCarrier") ? nbt.getString("chestCarrier") : null;
 		state.chestCover = nbt.contains("chestCover") ? nbt.getString("chestCover") : null;
-		state.chestModeId = nbt.contains("chestMode") ? nbt.getString("chestMode") : null;
+		// A legacy "chestMode" key is simply not read — the mode is inferred.
 		state.importedAdventure = nbt.contains("importedAdventure") ? nbt.getString("importedAdventure") : null;
 		return state;
 	}
@@ -70,9 +70,6 @@ public class AdventureState extends PersistentState {
 		}
 		if (this.chestCover != null) {
 			nbt.putString("chestCover", this.chestCover);
-		}
-		if (this.chestModeId != null) {
-			nbt.putString("chestMode", this.chestModeId);
 		}
 		if (this.importedAdventure != null) {
 			nbt.putString("importedAdventure", this.importedAdventure);
@@ -104,10 +101,6 @@ public class AdventureState extends PersistentState {
 		return this.chestCover;
 	}
 
-	@Nullable public String chestModeId() {
-		return this.chestModeId;
-	}
-
 	@Nullable public String importedAdventure() {
 		return this.importedAdventure;
 	}
@@ -127,20 +120,14 @@ public class AdventureState extends PersistentState {
 		this.markDirty();
 	}
 
-	public void setChest(ServerWorld world, ChestMode mode) {
-		if (this.chestPos == null || this.chestCarrier == null || this.chestCover == null) {
-			throw new IllegalArgumentException("set the chest first: /adventure set chest <x> <y> <z> <carrier> <cover>");
-		}
-		this.chestModeId = mode.id();
-		this.markDirty();
-	}
-
-	public void setChest(int x, int y, int z, String carrier, String cover, String modeId) {
-		ChestSpec.parse(new Pos(x, y, z), carrier, cover, modeId);
+	/**
+	 * Marks the adventure chest position ({@code /adventure set chest} while
+	 * looking at a placed chest). The carrier/cover overrides stay as they are
+	 * (null → the default block); whether the chest waits for a trigger is
+	 * inferred from the rules, never stored.
+	 */
+	public void setChest(int x, int y, int z) {
 		this.chestPos = new int[]{x, y, z};
-		this.chestCarrier = carrier;
-		this.chestCover = cover;
-		this.chestModeId = ChestMode.parse(modeId).id();
 		this.markDirty();
 	}
 
@@ -159,7 +146,6 @@ public class AdventureState extends PersistentState {
 			this.chestPos = new int[]{spec.chest().pos().x(), spec.chest().pos().y(), spec.chest().pos().z()};
 			this.chestCarrier = spec.chest().carrier().toString();
 			this.chestCover = spec.chest().cover().toString();
-			this.chestModeId = spec.chest().mode().id();
 		}
 		this.markDirty();
 		ApaceCreatorModClient.LOGGER.info("Stored imported adventure '{}'", spec.name());

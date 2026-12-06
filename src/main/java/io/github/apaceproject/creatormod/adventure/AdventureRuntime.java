@@ -189,11 +189,13 @@ public final class AdventureRuntime {
 		Armed armed = ACTIVE.get(world);
 		if (armed != null) {
 			armed.session.noteBlockMined(new Pos(pos.getX(), pos.getY(), pos.getZ()));
-			// from_start: digging through the cover reveals the chest immediately
-			// (after_trigger: mining early only leaves a hole — the chest waits
-			// for the rule that fires the chest action).
+			// The chest mode is inferred, not authored: when no rule fires the
+			// chest action, the chest is findable from the start — digging
+			// through the cover reveals it immediately. When some rule fires
+			// it, early digging only leaves a hole; the chest waits for that
+			// trigger.
 			ChestSpec chest = armed.session.spec().chest();
-			if (chest != null && chest.mode() == ChestMode.FROM_START && !armed.chestRevealed
+			if (chest != null && !armed.session.spec().chestWaitsForTrigger() && !armed.chestRevealed
 					&& chest.pos().x() == pos.getX() && chest.pos().y() == pos.getY()
 					&& chest.pos().z() == pos.getZ()) {
 				execute(world, armed, Action.chest());

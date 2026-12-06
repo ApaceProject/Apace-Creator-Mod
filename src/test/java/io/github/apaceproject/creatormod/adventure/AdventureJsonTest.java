@@ -1,6 +1,7 @@
 package io.github.apaceproject.creatormod.adventure;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -17,7 +18,7 @@ class AdventureJsonTest {
 	private static final String LEVER_CELLAR_JSON = """
 			{ "format": 1, "template": "the_lever_cellar", "name": "The Lever Cellar",
 			  "author": "KotPasztet", "rarity": "rare",
-			  "chest": { "pos": [1,1,-2], "carrier": "minecraft:ochre_froglight[axis=z]", "cover": "minecraft:cobblestone", "mode": "from_start" },
+			  "chest": { "pos": [1,1,-2], "carrier": "minecraft:ochre_froglight[axis=z]", "cover": "minecraft:cobblestone" },
 			  "start": [],
 			  "rules": [ { "id": "chest",
 			    "when": { "blocks": { "cells": [ { "pos": [-3,-6,-3], "is": "minecraft:lever[powered=true]" } ] }, "mobsCleared": true },
@@ -35,7 +36,6 @@ class AdventureJsonTest {
 		assertEquals(new Pos(1, 1, -2), spec.chest().pos());
 		assertEquals("minecraft:ochre_froglight[axis=z]", spec.chest().carrier().toString());
 		assertEquals("minecraft:cobblestone", spec.chest().cover().toString());
-		assertEquals(ChestMode.FROM_START, spec.chest().mode());
 		assertTrue(spec.start().isEmpty());
 		assertEquals(1, spec.rules().size());
 		Rule rule = spec.rules().get(0);
@@ -56,7 +56,7 @@ class AdventureJsonTest {
 				"An Author",
 				Rarity.EPIC,
 				new ChestSpec(new Pos(0, 8, 0), BlockSpec.parse("minecraft:gilded_blackstone"),
-						BlockSpec.parse("minecraft:gravel"), ChestMode.AFTER_TRIGGER),
+						BlockSpec.parse("minecraft:gravel")),
 				List.of(Action.message("The floor rumbles..."), Action.playSound("minecraft:block.bell.use", new Pos(0, 8, 0), 0.5F, 1.5F)),
 				List.of(
 						new Rule("cb_0_10_0", Condition.builder()
@@ -102,15 +102,69 @@ class AdventureJsonTest {
 	}
 
 	@Test
-	void chestModeDefaultsToFromStart() {
-		// A chest without an explicit "mode" is findable from the start — the
-		// classic Earth adventure chest that ships with the plate (docs/adventures.md).
+	void chestCarrierAndCoverAreOptionalAndDefaultToCobblestone() {
+		// The chest is just placed and marked: "pos" alone is a complete chest
+		// definition, and the defaults round-trip through the omitted fields.
 		AdventureSpec spec = AdventureJson.parse("""
 				{ "format": 1, "template": "t", "name": "N", "rarity": "common",
-				  "chest": { "pos": [0, 10, 0], "carrier": "minecraft:stone", "cover": "minecraft:cobblestone" },
+				  "chest": { "pos": [0, 10, 0] },
 				  "start": [], "rules": [] }
 				""");
-		assertEquals(ChestMode.FROM_START, spec.chest().mode());
+		assertEquals("minecraft:cobblestone", spec.chest().carrier().toString());
+		assertEquals("minecraft:cobblestone", spec.chest().cover().toString());
+		String json = AdventureJson.write(spec);
+		assertEquals("{\"format\":1,\"template\":\"t\",\"name\":\"N\",\"rarity\":\"common\","
+				+ "\"chest\":{\"pos\":[0,10,0]},\"start\":[],\"rules\":[]}", json,
+				"default carrier/cover are omitted on the wire");
+		assertEquals(spec, AdventureJson.parse(json));
+	}
+
+	@Test
+	void respectsExplicitCarrierAndCover() {
+		AdventureSpec spec = AdventureJson.parse("""
+				{ "format": 1, "template": "t", "name": "N", "rarity": "common",
+				  "chest": { "pos": [-5, 6, -5], "carrier": "minecraft:polished_andesite",
+				             "cover": "minecraft:gravel" },
+				  "start": [], "rules": [] }
+				""");
+		assertEquals("minecraft:polished_andesite", spec.chest().carrier().toString());
+		assertEquals("minecraft:gravel", spec.chest().cover().toString());
+		assertTrue(AdventureJson.write(spec).contains("\"carrier\":\"minecraft:polished_andesite\""));
+	}
+
+	@Test
+	void toleratesTheLegacyModeField() {
+		// Chests used to carry a "mode"; the reader simply ignores it now —
+		// whether the chest waits for a trigger is inferred from the rules.
+		AdventureSpec spec = AdventureJson.parse("""
+				{ "format": 1, "template": "t", "name": "N", "rarity": "common",
+				  "chest": { "pos": [0, 10, 0], "mode": "after_trigger" },
+				  "start": [], "rules": [] }
+				""");
+		assertEquals(new Pos(0, 10, 0), spec.chest().pos());
+		assertFalse(AdventureJson.write(spec).contains("mode"), "mode never travels anymore");
+	}
+
+	@Test
+	void infersWhetherTheChestWaitsForATrigger() {
+		// Some rule fires chest.appear() → the chest waits for that trigger.
+		AdventureSpec waits = AdventureJson.parse("""
+				{ "format": 1, "template": "t", "name": "Waits", "rarity": "common",
+				  "chest": { "pos": [0, 10, 0] },
+				  "rules": [ { "id": "cb_0_10_0",
+				    "when": { "mobsCleared": true },
+				    "then": [ { "chest": {} } ] } ] }
+				""");
+		assertTrue(waits.chestWaitsForTrigger());
+		// No rule fires it → the chest is findable from the start.
+		AdventureSpec fromStart = AdventureJson.parse("""
+				{ "format": 1, "template": "t", "name": "FromStart", "rarity": "common",
+				  "chest": { "pos": [0, 10, 0] },
+				  "rules": [ { "id": "cb_0_10_0",
+				    "when": { "mobsCleared": true },
+				    "then": [ { "message": { "text": "cleared!" } } ] } ] }
+				""");
+		assertFalse(fromStart.chestWaitsForTrigger());
 	}
 
 	@Test
@@ -123,5 +177,9 @@ class AdventureJsonTest {
 		assertThrows(IllegalArgumentException.class, () -> AdventureJson.parse("""
 				{"format":1,"template":"t","name":"n","rarity":"common",
 				 "rules":[{"id":"x","when":{},"then":[{"chest":{}}]}]}"""));
+		assertThrows(IllegalArgumentException.class, () -> AdventureJson.parse("""
+				{"format":1,"template":"t","name":"n","rarity":"common",
+				 "chest":{"carrier":"minecraft:stone"},"start":[],"rules":[]}"""),
+				"chest.pos is required");
 	}
 }

@@ -41,9 +41,14 @@ public final class AdventureJson {
 		if (spec.chest() != null) {
 			JsonObject chest = new JsonObject();
 			chest.add("pos", posJson(spec.chest().pos()));
-			chest.addProperty("carrier", spec.chest().carrier().toString());
-			chest.addProperty("cover", spec.chest().cover().toString());
-			chest.addProperty("mode", spec.chest().mode().id());
+			// carrier/cover are optional on the wire: they are only written
+			// when they override the default (plain cobblestone).
+			if (!ChestSpec.DEFAULT_BLOCK.equals(spec.chest().carrier().toString())) {
+				chest.addProperty("carrier", spec.chest().carrier().toString());
+			}
+			if (!ChestSpec.DEFAULT_BLOCK.equals(spec.chest().cover().toString())) {
+				chest.addProperty("cover", spec.chest().cover().toString());
+			}
 			root.add("chest", chest);
 		}
 		root.add("start", actionsJson(spec.start()));
@@ -81,12 +86,11 @@ public final class AdventureJson {
 		if (root.has("chest") && !root.get("chest").isJsonNull()) {
 			JsonObject chestJson = expectObject(root, "chest");
 			Pos pos = parsePos(chestJson.get("pos"), "chest.pos");
-			BlockSpec carrier = BlockSpec.parse(expectString(chestJson, "chest", "carrier"));
-			BlockSpec cover = BlockSpec.parse(expectString(chestJson, "chest", "cover"));
-			ChestMode mode = rootHas(chestJson, "mode")
-					? ChestMode.parse(expectString(chestJson, "chest", "mode"))
-					: ChestMode.FROM_START;
-			chest = new ChestSpec(pos, carrier, cover, mode);
+			// carrier/cover are optional (absent → the default block); a
+			// legacy "mode" key is tolerated and ignored.
+			chest = ChestSpec.parse(pos,
+					optionalString(chestJson, "chest", "carrier"),
+					optionalString(chestJson, "chest", "cover"));
 		}
 		List<Action> start = new ArrayList<>();
 		if (rootHas(root, "start") && root.get("start").isJsonArray()) {
@@ -439,6 +443,12 @@ public final class AdventureJson {
 
 	private static @Nullable String optionalString(JsonObject root, String key) {
 		return root.has(key) && root.get(key).isJsonPrimitive() && root.get(key).getAsJsonPrimitive().isString()
+				? root.get(key).getAsString() : null;
+	}
+
+	/** The optional string at {@code where.key}, or null when absent (or not a string). */
+	private static @Nullable String optionalString(JsonObject root, String where, String key) {
+		return rootHas(root, key) && root.get(key).isJsonPrimitive() && root.get(key).getAsJsonPrimitive().isString()
 				? root.get(key).getAsString() : null;
 	}
 

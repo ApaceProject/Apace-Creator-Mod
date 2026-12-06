@@ -11,8 +11,7 @@ import org.jetbrains.annotations.Nullable;
  * <pre>{@code
  * { "format": 1, "template": "<id>", "name": "...", "author": "...",
  *   "rarity": "common|uncommon|rare|epic",
- *   "chest": { "pos": [x,y,z], "carrier": "block[state]", "cover": "block[state]",
- *              "mode": "from_start|after_trigger" },
+ *   "chest": { "pos": [x,y,z], "carrier": "block[state]", "cover": "block[state]" },
  *   "start": [ ...actions executed when the adventure begins... ],
  *   "rules": [ { "id": "...", "when": { ...conditions... }, "then": [ ...actions... ] } ] }
  * }</pre>
@@ -41,5 +40,19 @@ public record AdventureSpec(
 		rarity = Objects.requireNonNull(rarity, "rarity");
 		start = List.copyOf(Objects.requireNonNull(start, "start"));
 		rules = List.copyOf(Objects.requireNonNull(rules, "rules"));
+	}
+
+	/**
+	 * Whether the hidden chest waits for a trigger — true exactly when some
+	 * rule fires the {@code chest} action ({@code chest.appear()}). Without
+	 * such a rule the chest is findable from the start: digging through its
+	 * cover reveals it immediately (the classic Earth "mine to uncover it"
+	 * chest); with one, early digging only leaves a hole and the chest
+	 * appears when that rule fires.
+	 */
+	public boolean chestWaitsForTrigger() {
+		return this.rules.stream()
+				.flatMap(rule -> rule.then().stream())
+				.anyMatch(action -> action.type() == Action.Type.CHEST);
 	}
 }

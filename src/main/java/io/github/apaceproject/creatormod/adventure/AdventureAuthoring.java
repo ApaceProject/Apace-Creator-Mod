@@ -84,7 +84,7 @@ public final class AdventureAuthoring {
 
 		@Nullable ChestSpec chest = state.chestPos() == null ? null
 				: ChestSpec.parse(new Pos(state.chestPos()[0], state.chestPos()[1], state.chestPos()[2]),
-						state.chestCarrier(), state.chestCover(), state.chestModeId());
+						state.chestCarrier(), state.chestCover());
 		String name = state.name() != null ? state.name()
 				: imported != null ? imported.name() : "Untitled Adventure";
 		String author = state.author() != null ? state.author()

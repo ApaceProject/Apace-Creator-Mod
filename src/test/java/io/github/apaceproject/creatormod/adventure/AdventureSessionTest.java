@@ -115,7 +115,7 @@ class AdventureSessionTest {
 		RecordingExecutor executor = new RecordingExecutor();
 		AdventureSpec withChest = new AdventureSpec(AdventureSpec.FORMAT, "t", "T", null, Rarity.COMMON,
 				new ChestSpec(new Pos(5, 10, -5), BlockSpec.parse("minecraft:ochre_froglight[axis=z]"),
-						BlockSpec.parse("minecraft:cobblestone"), ChestMode.FROM_START),
+						BlockSpec.parse("minecraft:cobblestone")),
 				List.of(), List.of(new Rule("r", Condition.builder().chestFound().build(), List.of(Action.chest()))));
 		AdventureSession session = new AdventureSession(withChest, world, executor);
 		session.noteBlockMined(new Pos(4, 10, -5));

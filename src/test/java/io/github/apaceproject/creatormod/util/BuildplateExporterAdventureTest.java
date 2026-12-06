@@ -10,7 +10,6 @@ import io.github.apaceproject.creatormod.adventure.Action;
 import io.github.apaceproject.creatormod.adventure.AdventureJson;
 import io.github.apaceproject.creatormod.adventure.AdventureSpec;
 import io.github.apaceproject.creatormod.adventure.BlockSpec;
-import io.github.apaceproject.creatormod.adventure.ChestMode;
 import io.github.apaceproject.creatormod.adventure.ChestSpec;
 import io.github.apaceproject.creatormod.adventure.Condition;
 import io.github.apaceproject.creatormod.adventure.Pos;
@@ -53,7 +52,8 @@ class BuildplateExporterAdventureTest {
 	private static final int SECTION_VOLUME = 16 * 16 * 16;
 	private static final int MIN_PALETTE_BITS = 4;
 
-	// The authored plate: a command block lever rule and a chest under a cover.
+	// The authored plate: a command block lever rule and a placed chest (the
+	// author marks it with /adventure set chest while looking at it).
 	private static final BlockPos COMMAND_BLOCK = new BlockPos(-3, 64, -3);
 	private static final BlockPos CHEST = new BlockPos(-2, 64, -2);
 
@@ -62,7 +62,7 @@ class BuildplateExporterAdventureTest {
 		return new AdventureSpec(AdventureSpec.FORMAT, "test_lever_cellar", "The Lever Cellar",
 				"KotPasztet", Rarity.RARE,
 				new ChestSpec(new Pos(-2, 64, -2), BlockSpec.parse("minecraft:polished_andesite"),
-						BlockSpec.parse("minecraft:cobblestone"), ChestMode.AFTER_TRIGGER),
+						BlockSpec.parse("minecraft:cobblestone")),
 				List.of(Action.message("The cellar door creaks open...")),
 				List.of(new Rule("cb_-3_64_-3",
 						Condition.builder()
@@ -81,14 +81,14 @@ class BuildplateExporterAdventureTest {
 	private static NbtCompound leverCellarChunk() {
 		Map<Integer, Integer> voxels = new HashMap<>();
 		voxels.put(voxel(-3, 64, -3), 1); // command block (authoring)
-		voxels.put(voxel(-2, 64, -2), 2); // chest cover as authored
+		voxels.put(voxel(-2, 64, -2), 2); // the chest as the author placed it
 		voxels.put(voxel(-1, 64, -1), 3); // stone floor
 		NbtCompound chunkNbt = new NbtCompound();
 		NbtCompound section = new NbtCompound();
 		section.putByte("Y", (byte) 4);
 		NbtCompound blockStates = new NbtCompound();
 		NbtList palette = new NbtList();
-		for (String id : List.of(AIR, "minecraft:command_block", "minecraft:cobblestone", "minecraft:stone")) {
+		for (String id : List.of(AIR, "minecraft:command_block", "minecraft:chest", "minecraft:stone")) {
 			NbtCompound entry = new NbtCompound();
 			entry.putString("Name", id);
 			palette.add(entry);
@@ -118,10 +118,16 @@ class BuildplateExporterAdventureTest {
 		blockEntities.add(commandEntity);
 		NbtCompound chestEntity = new NbtCompound();
 		chestEntity.putString("id", "minecraft:chest");
-		chestEntity.putInt("x", 4);
-		chestEntity.putInt("y", 64);
-		chestEntity.putInt("z", 4);
+		chestEntity.putInt("x", CHEST.getX());
+		chestEntity.putInt("y", CHEST.getY());
+		chestEntity.putInt("z", CHEST.getZ());
 		blockEntities.add(chestEntity);
+		NbtCompound strayEntity = new NbtCompound();
+		strayEntity.putString("id", "minecraft:chest");
+		strayEntity.putInt("x", 4);
+		strayEntity.putInt("y", 64);
+		strayEntity.putInt("z", 4);
+		blockEntities.add(strayEntity);
 		chunkNbt.put("block_entities", blockEntities);
 		return chunkNbt;
 	}
@@ -190,6 +196,8 @@ class BuildplateExporterAdventureTest {
 				"the command block entity is dropped");
 		assertEquals("minecraft:polished_andesite", blockAt(copied, CHEST),
 				"the chest cell exports as its carrier block");
+		assertFalse(hasBlockEntity(copied, CHEST.getX(), CHEST.getY(), CHEST.getZ()),
+				"the placed chest's block entity is dropped with the carrier forced over it");
 		assertEquals("minecraft:stone", blockAt(copied, new BlockPos(-1, 64, -1)), "the plate survives");
 		assertTrue(hasBlockEntity(copied, 4, 64, 4), "unrelated block entities survive");
 	}
@@ -208,8 +216,10 @@ class BuildplateExporterAdventureTest {
 		NbtCompound copied = readChunk(destDir, "r.-1.-1.mca", new ChunkPos(-1, -1));
 		assertEquals(AIR, blockAt(copied, COMMAND_BLOCK));
 		assertFalse(hasBlockEntity(copied, COMMAND_BLOCK.getX(), COMMAND_BLOCK.getY(), COMMAND_BLOCK.getZ()));
-		// Without an adventure the chest cell keeps whatever the author built.
-		assertEquals("minecraft:cobblestone", blockAt(copied, CHEST));
+		// Without an adventure the placed chest keeps exactly what the author
+		// built — the block and its block entity.
+		assertEquals("minecraft:chest", blockAt(copied, CHEST));
+		assertTrue(hasBlockEntity(copied, CHEST.getX(), CHEST.getY(), CHEST.getZ()));
 	}
 
 	// --- writeZip ---------------------------------------------------------------
