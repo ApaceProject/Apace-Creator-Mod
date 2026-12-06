@@ -22,6 +22,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvent;
@@ -30,6 +31,7 @@ import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
+import net.minecraft.world.GameMode;
 import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
 
@@ -59,6 +61,7 @@ public final class AdventureRuntime {
 		final AdventureSession session;
 		final Map<BlockPos, BlockState> commandBlockStates = new HashMap<>();
 		final Map<BlockPos, NbtCompound> commandBlockData = new HashMap<>();
+		final Map<UUID, GameMode> previousGameModes = new HashMap<>();
 		BlockState originalChestState;
 		boolean chestRevealed;
 
@@ -118,11 +121,19 @@ public final class AdventureRuntime {
 					net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE);
 		}
 		MobFreeze.suspend(world);
+		// A playtest plays like Earth: the testers are switched to survival so
+		// they dig, fight and open the chest as a player would. Each player's
+		// previous game mode is restored on stop; players joining mid-playtest
+		// keep whatever game mode they joined with.
+		for (ServerPlayerEntity player : world.getPlayers()) {
+			armed.previousGameModes.put(player.getUuid(), player.interactionManager.getGameMode());
+			player.changeGameMode(GameMode.SURVIVAL);
+		}
 		ACTIVE.put(world, armed);
 		armed.session.begin();
 		armed.session.tick();
 		broadcast(server, "Adventure '" + built.spec().name() + "' (" + built.spec().rarity().id()
-				+ ") started — " + built.spec().rules().size() + " rule(s) armed. /adventure stop ends it.", Formatting.GREEN);
+				+ ") started — " + built.spec().rules().size() + " rule(s) armed, testers are in survival. /adventure stop ends it.", Formatting.GREEN);
 		return "Started: " + built.spec().name();
 	}
 
@@ -150,6 +161,12 @@ public final class AdventureRuntime {
 					net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE);
 		}
 		MobFreeze.resume(world);
+		for (ServerPlayerEntity player : world.getPlayers()) {
+			GameMode previousGameMode = armed.previousGameModes.get(player.getUuid());
+			if (previousGameMode != null) {
+				player.changeGameMode(previousGameMode);
+			}
+		}
 		broadcast(server, "Adventure playtest ended — the authoring world was restored.", Formatting.YELLOW);
 		return "Stopped.";
 	}

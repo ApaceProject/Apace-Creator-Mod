@@ -191,6 +191,10 @@ it (below) and **arms** the adventure:
 
 * **Mobs wake up.** The buildplate mob freeze is suspended for the session —
   zombies chase you, skeletons shoot — exactly like an Earth adventure.
+* **Testers drop into survival.** Every player in the world is switched to
+  survival so the test plays like Earth: you dig, fight and open the chest as
+  a player would. Each player's previous game mode is restored on stop;
+  players joining mid-playtest keep whatever game mode they joined with.
 * **Command blocks disappear** from the play world (they are compiled into the
   armed session). Their blocks *and* block entities are snapshotted and
   restored on stop.
@@ -207,9 +211,10 @@ it (below) and **arms** the adventure:
   (below), placed into a real chest block you can open.
 
 `/adventure stop` disarms and restores the authoring world exactly: command
-blocks back with their commands, chest cell back to your carrier block, mobs
-frozen again. **Nothing is ever written to chunk or entity NBT** — an armed
-playtest can never leak into an exported buildplate.
+blocks back with their commands, chest cell back to your carrier block, every
+tester back to their previous game mode, mobs frozen again. **Nothing is ever
+written to chunk or entity NBT** — an armed playtest can never leak into an
+exported buildplate.
 
 ### Playtest chest loot (per rarity)
 
