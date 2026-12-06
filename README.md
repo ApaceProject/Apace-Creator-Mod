@@ -83,9 +83,7 @@ file also re-imports in the creator with command blocks and chest intact.
 The library folder `.minecraft/Apace-Creator/Buildplates/` collects your buildplate files:
 
 * Open it from the world creation screen (**Load Buildplate…**) to pick a plate for a new world, or through the **Apace Buildplate** hub (**Open Buildplate library**) to browse what you have.
-* The **Game** tab of the world creation screen also has an **Open Folder** button (under **Load Buildplate…**, only shown for Buildplate worlds) that reveals the library folder in your file explorer.
-* The library screen shows a short `.minecraft/Apace-Creator/Buildplates` hint, every `*.buildplate`/`*.zip` file with its plate size, ground level and night flag (or the reason a file is not a valid buildplate), plus **Open folder**, **Refresh**, **Select** and **Back** buttons. Files carrying a `preview.png` show its thumbnail next to the name.
-* The **Open folder** button reveals the folder in your file explorer.
+* The library screen shows a short `.minecraft/Apace-Creator/Buildplates` hint, every `*.buildplate`/`*.zip` file with its plate size, ground level and night flag (or the reason a file is not a valid buildplate), plus **Open folder**, **Refresh**, **Select** and **Back** buttons — **Open folder** reveals the library folder in your file explorer. Files carrying a `preview.png` show its thumbnail next to the name.
 * Files without valid metadata or with missing region files cannot be selected.
 * Both extensions are accepted as the same container: `.buildplate` (what exports come out as) and `.zip` (older exports and third-party tools) — the contents are parsed identically.
 * Picking a plate on the world creation screen imports it into the new world on first launch — blocks, chests with their contents, block entities, mobs and other entities are placed inside the plate bounds.

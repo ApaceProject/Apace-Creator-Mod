@@ -25,20 +25,16 @@ import java.util.function.Consumer;
  * Adds the Apace controls to the Game tab of the world creation screen — the
  * first tab with world name, game mode, difficulty and Allow Cheats — right
  * below the Allow Cheats row: a "Plate Size" cycling button (8×8 Small →
- * 16×16 Medium → 32×32 Adventure), a "Load Buildplate…" button that opens the
- * buildplate library and an "Open Folder" button that reveals the library
- * folder in the system file manager. The World tab stays pure vanilla (type
- * cycle only).
+ * 16×16 Medium → 32×32 Adventure) and a "Load Buildplate…" button that opens
+ * the buildplate library. The World tab stays pure vanilla (type cycle only);
+ * the library screen itself carries the "Open Folder" action — the creation
+ * screen keeps only import-related controls.
  *
- * <p>All three buttons are only visible while the Buildplate world type is
+ * <p>Both buttons are only visible while the Buildplate world type is
  * selected; when hidden their grid rows collapse to zero net height via
  * negative margins (button height minus margins equals -rowSpacing, so hidden
  * rows contribute exactly nothing), keeping the vanilla layout intact for
  * normal worlds.
- *
- * <p>The Open Folder button sits on its own grid row under Load Buildplate and
- * is additionally hidden at init when the AWT Desktop API cannot browse
- * folders (headless JVMs, stripped launchers) — it is never shown there.
  *
  * <p>Visibility is re-evaluated from a {@link WorldCreator} listener: the
  * creator fires {@code update()} — and with it every listener — on every
@@ -57,18 +53,14 @@ public abstract class CreateWorldScreenGameTabMixin extends GridScreenTab {
 	private static final Text APACE_SIZE_LABEL = Text.literal("Plate Size");
 	@Unique
 	private static final Text APACE_LOAD_LABEL = Text.literal("Load Buildplate…");
-	@Unique
-	private static final Text APACE_FOLDER_LABEL = Text.literal("Open Folder");
 
 	// The vanilla Game tab rows are: world name (0), game mode (1), difficulty
 	// (2), allow-cheats (3) — ours continue below. (The vanilla experiments row
-	// only exists on non-stable versions, so rows 4/5/6 are free on 1.20.4.)
+	// only exists on non-stable versions, so rows 4/5 are free on 1.20.4.)
 	@Unique
 	private static final int APACE_SIZE_ROW = 4;
 	@Unique
 	private static final int APACE_LOAD_ROW = 5;
-	@Unique
-	private static final int APACE_FOLDER_ROW = 6;
 	/** Matches the vanilla Game tab controls (game mode, difficulty, cheats). */
 	@Unique
 	private static final int APACE_BUTTON_WIDTH = 210;
@@ -84,17 +76,6 @@ public abstract class CreateWorldScreenGameTabMixin extends GridScreenTab {
 	private ButtonWidget apace$loadButton;
 	@Unique
 	private Positioner apace$loadPositioner;
-	@Unique
-	private ButtonWidget apace$folderButton;
-	@Unique
-	private Positioner apace$folderPositioner;
-	/**
-	 * Whether the system can open folders at all — false hides the button
-	 * forever. Assigned in the init inject: mixin instance field initializers
-	 * never run in the target class.
-	 */
-	@Unique
-	private boolean apace$desktopSupported;
 	@Unique
 	private boolean apace$visibleState;
 
@@ -120,23 +101,8 @@ public abstract class CreateWorldScreenGameTabMixin extends GridScreenTab {
 						.build(),
 				APACE_LOAD_ROW, 0, this.apace$loadPositioner);
 
-		// Own row below "Load Buildplate…" — the vanilla Game tab grid is a
-		// single-column, centered grid (createAdder(1) + centered GridScreenTab),
-		// so a split row's second column would permanently widen the grid (hidden
-		// widgets still reserve layout space) and shift every vanilla control.
-		// Failures to open are logged inside ApaceLibrary.openFolder(); nothing is
-		// shown — the button is never even created visible on unsupported systems.
-		this.apace$folderPositioner = this.grid.copyPositioner();
-		this.apace$folderButton = this.grid.add(
-				ButtonWidget.builder(APACE_FOLDER_LABEL, button -> ApaceLibrary.openFolder())
-						.width(APACE_BUTTON_WIDTH)
-						.build(),
-				APACE_FOLDER_ROW, 0, this.apace$folderPositioner);
-
 		this.apace$sizeButton.visible = false;
 		this.apace$loadButton.visible = false;
-		this.apace$folderButton.visible = false;
-		this.apace$desktopSupported = ApaceLibrary.canOpenFolders();
 
 		// update() fires on every creator change — setWorldType included — so
 		// this also covers cycling the type on the World tab while the Game tab
@@ -196,13 +162,6 @@ public abstract class CreateWorldScreenGameTabMixin extends GridScreenTab {
 		if (this.apace$loadButton != null) {
 			this.apace$loadButton.visible = buildplate;
 			this.apace$collapse(this.apace$loadPositioner, buildplate);
-		}
-		// The folder row only exists when the system can open folders at all;
-		// on unsupported systems it stays collapsed even with the preset active.
-		boolean folderVisible = buildplate && this.apace$desktopSupported;
-		if (this.apace$folderButton != null) {
-			this.apace$folderButton.visible = folderVisible;
-			this.apace$collapse(this.apace$folderPositioner, folderVisible);
 		}
 
 		// Re-layout the tab when visibility changed: rows appeared (Buildplate
