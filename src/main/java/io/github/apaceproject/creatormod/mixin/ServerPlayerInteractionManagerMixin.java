@@ -1,6 +1,7 @@
 package io.github.apaceproject.creatormod.mixin;
 
 import io.github.apaceproject.creatormod.adventure.AdventureRuntime;
+import io.github.apaceproject.creatormod.adventure.CreatorWand;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.network.ServerPlayerInteractionManager;
@@ -21,11 +22,28 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * Adventure playtest events from player interactions: mined blocks (also the
  * cover dug through — finds the chest), used blocks (right-click) and placed
  * blocks. All hooks are no-ops unless a playtest is armed in that world.
+ *
+ * <p>The creator wand hooks in here too (this mod uses vanilla + mixins, not
+ * the Fabric API): a right-click whose held stack is the wand is cancelled at
+ * the head of the interaction — the block never activates — and reported in
+ * chat instead (see {@link CreatorWand}).
  */
 @Mixin(ServerPlayerInteractionManager.class)
 public abstract class ServerPlayerInteractionManagerMixin {
 	@Shadow
 	protected ServerWorld world;
+
+	@Inject(method = "interactBlock", at = @At("HEAD"), cancellable = true)
+	private void apace$onWandClick(ServerPlayerEntity player, World world, ItemStack stack, Hand hand,
+			BlockHitResult hitResult, CallbackInfoReturnable<ActionResult> cir) {
+		if (!CreatorWand.isWand(stack) || !(world instanceof ServerWorld serverWorld)) {
+			return;
+		}
+		// The wand grabs the click: record the position, tell the player,
+		// and keep the block from activating (the block state is re-synced
+		// to the client so a locally predicted change snaps back).
+		cir.setReturnValue(CreatorWand.onUse(player, serverWorld, hitResult));
+	}
 
 	@Inject(method = "tryBreakBlock", at = @At("RETURN"))
 	private void apace$onBlockMined(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {

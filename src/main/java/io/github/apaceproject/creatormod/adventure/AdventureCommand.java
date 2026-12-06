@@ -37,6 +37,7 @@ import org.jetbrains.annotations.Nullable;
  * /adventure set rarity <common|uncommon|rare|epic>
  * /adventure set chest          (while looking at the placed chest)
  * /adventure check
+ * /adventure wand
  * </pre>
  */
 public final class AdventureCommand {
@@ -58,6 +59,7 @@ public final class AdventureCommand {
 				.then(CommandManager.literal("status").executes(ctx -> status(ctx.getSource())))
 				.then(CommandManager.literal("help").executes(ctx -> help(ctx.getSource())))
 				.then(CommandManager.literal("check").executes(ctx -> check(ctx.getSource())))
+				.then(CommandManager.literal("wand").executes(ctx -> wand(ctx.getSource())))
 				.then(CommandManager.literal("set")
 						.then(CommandManager.literal("name")
 								.then(CommandManager.argument("name", StringArgumentType.greedyString())
@@ -164,6 +166,8 @@ public final class AdventureCommand {
 				"Adventure metadata — rarity drives the chest loot."));
 		text.append(helpLine("  /adventure check",
 				"Validate the adventure before exporting: every problem, numbered."));
+		text.append(helpLine("  /adventure wand",
+				"Get the creator wand: click a block to copy its position, shift+click for an area."));
 		text.append(Text.literal("\n  Trigger syntax: docs/triggers.md · generator: docs/trigger-builder.html")
 				.formatted(Formatting.YELLOW));
 		return text;
@@ -221,6 +225,19 @@ public final class AdventureCommand {
 		}
 		String message = String.join("\n", AdventureCheck.okReport(spec));
 		source.sendFeedback(() -> Text.literal(message).formatted(Formatting.GREEN), false);
+		return 1;
+	}
+
+	/**
+	 * {@code /adventure wand}: hands the creator wand to the player (see
+	 * {@link CreatorWand}) — a named stick that reports clicked positions in
+	 * chat with copy buttons, so authoring never types coordinates again.
+	 */
+	private static int wand(ServerCommandSource source) throws CommandSyntaxException {
+		ServerPlayerEntity player = source.getPlayerOrThrow();
+		player.getInventory().offerOrDrop(CreatorWand.wandStack());
+		source.sendFeedback(() -> Text.literal("Creator wand added — right-click a block to copy its position,"
+				+ " shift+right-click for an area.").formatted(Formatting.GREEN), false);
 		return 1;
 	}
 
