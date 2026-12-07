@@ -35,11 +35,23 @@ public final class AdventureSession {
 	 * One evaluation pass: every unfired rule whose condition holds right now
 	 * fires its actions exactly once. First, any player inside the plate
 	 * bounds latches {@code playerJoined} (a player standing on the plate when
-	 * the playtest begins is joined from the very first tick).
+	 * the playtest begins is joined from the very first tick), and the
+	 * {@code mobsCleared} arms are primed — a monster seen on the plate or in
+	 * a checked box now is remembered, so "cleared" cannot fire vacuously on a
+	 * plate whose guardians have not spawned yet.
 	 */
 	public void tick() {
 		if (this.probe.playersOnPlate() > 0) {
 			this.events.notePlayerJoined();
+		}
+		if (this.probe.monstersInPlate() > 0) {
+			this.events.noteMonstersOnPlate();
+		}
+		for (Rule rule : this.spec.rules()) {
+			Condition.Area area = rule.when().mobsClearedArea();
+			if (area != null && this.probe.monstersInArea(area.from(), area.to()) > 0) {
+				this.events.noteMonstersInArea(area);
+			}
 		}
 		for (Rule rule : this.spec.rules()) {
 			if (this.firedRules.contains(rule.id())) {

@@ -14,10 +14,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.block.entity.CommandBlockBlockEntity;
 import net.minecraft.block.entity.ChestBlockEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
+import net.minecraft.entity.SpawnReason;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.mob.Monster;
 import net.minecraft.item.Item;
@@ -48,12 +48,15 @@ import org.jetbrains.annotations.Nullable;
  * session simulates Minecraft Earth, where mobs wander and fight normally),
  * the chest is hidden behind its cover block and the authoring command
  * blocks are removed from the world (their rules are compiled into the armed
- * session) and restored on stop. The playtest's mob simulation is undone the
- * same way: mobs its rules spawned are discarded, and every authored plate
- * mob respawns from its start snapshot — killed ones come back to life and
- * survivors return to their authored spots. Nothing is ever written to the
- * world's saved data (the mob snapshots are in-memory copies), so an armed
- * playtest can never leak into an exported buildplate.
+ * session). Nothing of the playtest survives {@code /adventure stop}: every
+ * block the playtest changed — mined, placed or rewritten by rules — is
+ * restored from a start snapshot, block entities included (the chest keeps
+ * its authored contents and never keeps playtest loot), mobs its rules
+ * spawned are discarded, and every authored plate mob respawns from its
+ * start snapshot — killed ones come back to life and survivors return to
+ * their authored spots. Nothing is ever written to the world's saved data
+ * (the snapshots are in-memory copies), so an armed playtest can never leak
+ * into an exported buildplate.
  */
 public final class AdventureRuntime {
 	/** Worlds with an armed playtest; keyed by identity (server thread only). */
@@ -66,19 +69,17 @@ public final class AdventureRuntime {
 	private static final class Armed {
 		final ServerWorld world;
 		final AdventureSession session;
-		final Map<BlockPos, BlockState> commandBlockStates = new HashMap<>();
-		final Map<BlockPos, NbtCompound> commandBlockData = new HashMap<>();
+		/** The plate's authored blocks (see {@link #snapshotPlateBlocks}), set at start. */
+		PlateBlocks plateBlocks;
 		final Map<UUID, NbtCompound> authoredMobs = new HashMap<>();
 		final Set<UUID> playtestMobs = new HashSet<>();
 		final Map<UUID, GameMode> previousGameModes = new HashMap<>();
-		BlockState originalChestState;
 		boolean chestRevealed;
 
 		Armed(ServerWorld world, AdventureSpec spec) {
 			this.world = world;
 			this.session = new AdventureSession(spec, new Probe(world, ApaceState.get(world).getSize()),
 					action -> execute(world, this, action));
-			this.originalChestState = null;
 		}
 	}
 
@@ -113,10 +114,13 @@ public final class AdventureRuntime {
 		}
 
 		Armed armed = new Armed(world, built.spec());
-		// Remove the authoring command blocks from the play world (restored on stop).
+		// Snapshot the authored plate before the playtest touches anything:
+		// blocks, block entities and (just below) mobs. stop() restores the
+		// world from exactly these snapshots.
+		armed.plateBlocks = snapshotPlateBlocks(world);
+		// Remove the authoring command blocks from the play world (restored on
+		// stop by the plate snapshot, which still holds them).
 		for (AdventureAuthoring.CommandBlock commandBlock : built.commandBlocks()) {
-			armed.commandBlockStates.put(commandBlock.pos(), commandBlock.state());
-			armed.commandBlockData.put(commandBlock.pos(), commandBlock.data());
 			world.setBlockState(commandBlock.pos(), Blocks.AIR.getDefaultState(),
 					net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE);
 		}
@@ -124,7 +128,6 @@ public final class AdventureRuntime {
 		ChestSpec chest = built.spec().chest();
 		if (chest != null) {
 			BlockPos chestPos = new BlockPos(chest.pos().x(), chest.pos().y(), chest.pos().z());
-			armed.originalChestState = world.getBlockState(chestPos);
 			BlockState cover = AdventureAuthoring.resolve(chest.cover());
 			world.setBlockState(chestPos, cover != null ? cover : Blocks.COBBLESTONE.getDefaultState(),
 					net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE);
@@ -159,22 +162,11 @@ public final class AdventureRuntime {
 			return "No adventure playtest is running.";
 		}
 		Armed armed = ACTIVE.remove(world);
-		for (Map.Entry<BlockPos, BlockState> entry : armed.commandBlockStates.entrySet()) {
-			world.setBlockState(entry.getKey(), entry.getValue(),
-					net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE);
-			BlockEntity blockEntity = world.getBlockEntity(entry.getKey());
-			NbtCompound data = armed.commandBlockData.get(entry.getKey());
-			if (blockEntity != null && data != null) {
-				blockEntity.readNbt(data);
-				blockEntity.markDirty();
-			}
-		}
-		ChestSpec chest = armed.session.spec().chest();
-		if (chest != null && armed.originalChestState != null) {
-			BlockPos chestPos = new BlockPos(chest.pos().x(), chest.pos().y(), chest.pos().z());
-			world.setBlockState(chestPos, armed.originalChestState,
-					net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE);
-		}
+		// The authored plate back, block by block: everything the playtest
+		// changed — mined, placed, rewritten by rules, the compiled-out
+		// command blocks and the chest cell (its contents restored from the
+		// snapshot, so playtest loot never leaks into the authoring world).
+		restorePlateBlocks(world, armed.plateBlocks);
 		restoreMobs(world, armed);
 		MobFreeze.resume(world);
 		for (ServerPlayerEntity player : world.getPlayers()) {
@@ -355,6 +347,13 @@ public final class AdventureRuntime {
 			}
 			Pos pos = action.pos();
 			entity.refreshPositionAndAngles(pos.x() + 0.5D, pos.y(), pos.z() + 0.5D, 0.0F, 0.0F);
+			// Spawned like a natural spawn: initialize() equips the mob's vanilla
+			// loadout (a skeleton gets its bow, zombies their rare armor) — a
+			// bare EntityType.create() would leave every guardian unarmed.
+			if (entity instanceof MobEntity spawned) {
+				spawned.initialize(world, world.getLocalDifficulty(new BlockPos(pos.x(), pos.y(), pos.z())),
+						SpawnReason.EVENT, null, null);
+			}
 			world.spawnEntity(entity);
 			armed.playtestMobs.add(entity.getUuid());
 		}
@@ -380,8 +379,10 @@ public final class AdventureRuntime {
 
 	/**
 	 * Snapshots every authored mob standing on the plate footprint, with its
-	 * full entity NBT (position, rotation, health, equipment, name — all of
-	 * it): {@link #restoreMobs} respawns each of them from this snapshot when
+	 * full entity record ({@link MobEntity#saveNbt} — position, rotation,
+	 * health, equipment, name, and the entity-type {@code id} tag that
+	 * {@link EntityType#loadEntityWithPassengers} needs to rebuild it):
+	 * {@link #restoreMobs} respawns each of them from this snapshot when
 	 * the playtest ends.
 	 */
 	private static void snapshotAuthoredMobs(ServerWorld world, Armed armed) {
@@ -389,7 +390,17 @@ public final class AdventureRuntime {
 		for (Entity entity : world.iterateEntities()) {
 			if (entity instanceof MobEntity mob && withinPlate(entity.getX(), entity.getZ(), size)) {
 				NbtCompound nbt = new NbtCompound();
-				mob.writeNbt(nbt);
+				// saveNbt records the full entity including the "id" tag
+				// (loadEntityWithPassengers refuses NBT without it) — but it
+				// refuses ridden mobs, so those get the id prepended by hand.
+				if (!mob.saveNbt(nbt)) {
+					nbt.putString("id", EntityType.getId(mob.getType()).toString());
+					mob.writeNbt(nbt);
+				}
+				// Riders are snapshotted separately (each plate mob gets its own
+				// entry) — keeping a vehicle's Passengers list would restore a
+				// rider twice: once from here, once from its own snapshot.
+				nbt.remove("Passengers");
 				armed.authoredMobs.put(mob.getUuid(), nbt);
 			}
 		}
@@ -417,6 +428,96 @@ public final class AdventureRuntime {
 			Entity restored = EntityType.loadEntityWithPassengers(entry.getValue().copy(), world, entity -> entity);
 			if (restored != null) {
 				world.spawnEntity(restored);
+			}
+		}
+	}
+
+	/**
+	 * The plate's authored blocks: a flat block-state grid over the plate
+	 * footprint (x/z) and the full world height (y), plus the sparse block
+	 * entity records (chest contents, command block data — everything a
+	 * playtest can destroy). {@code index} is the shared addressing; a playtest
+	 * can never dig, build or rewrite its way out of the restore.
+	 */
+	private static final class PlateBlocks {
+		final BlockState[] states;
+		final Map<BlockPos, NbtCompound> blockEntities = new HashMap<>();
+		private final int size;
+		private final int minY;
+		private final int height;
+
+		PlateBlocks(int size, int minY, int height) {
+			this.size = size;
+			this.minY = minY;
+			this.height = height;
+			this.states = new BlockState[size * size * height];
+		}
+
+		/** Cell index for plate column x/z (world coordinates) and world Y. */
+		private int index(int x, int y, int z) {
+			return (y - this.minY) * this.size * this.size + (z + this.size / 2) * this.size + (x + this.size / 2);
+		}
+	}
+
+	/** Reads every block of the plate footprint into a fresh {@link PlateBlocks}. */
+	private static PlateBlocks snapshotPlateBlocks(ServerWorld world) {
+		int size = ApaceState.get(world).getSize();
+		int minY = world.getBottomY();
+		int height = world.getTopY() - minY;
+		PlateBlocks blocks = new PlateBlocks(size, minY, height);
+		BlockPos.Mutable pos = new BlockPos.Mutable();
+		for (int y = minY; y < minY + height; y++) {
+			for (int z = -size / 2; z < size / 2; z++) {
+				for (int x = -size / 2; x < size / 2; x++) {
+					blocks.states[blocks.index(x, y, z)] = world.getBlockState(pos.set(x, y, z));
+				}
+			}
+		}
+		// Block entities are sparse — collect them from the plate's few chunks
+		// instead of probing every cell.
+		int chunkMin = Math.floorDiv(-size / 2, 16);
+		int chunkMax = Math.floorDiv(size / 2 - 1, 16);
+		for (int chunkZ = chunkMin; chunkZ <= chunkMax; chunkZ++) {
+			for (int chunkX = chunkMin; chunkX <= chunkMax; chunkX++) {
+				for (Map.Entry<BlockPos, BlockEntity> entry : world.getChunk(chunkX, chunkZ).getBlockEntities()
+						.entrySet()) {
+					BlockPos entityPos = entry.getKey();
+					if (entityPos.getX() >= -size / 2 && entityPos.getX() < size / 2
+							&& entityPos.getZ() >= -size / 2 && entityPos.getZ() < size / 2) {
+						blocks.blockEntities.put(entityPos.toImmutable(), entry.getValue().createNbt());
+					}
+				}
+			}
+		}
+		return blocks;
+	}
+
+	/**
+	 * Writes the snapshot back: every cell whose state changed during the
+	 * playtest is restored (writes are skipped where nothing moved), then the
+	 * block entities are reloaded from their records — a looted chest gets
+	 * its authored contents back, the compiled-out command blocks return
+	 * with their commands intact.
+	 */
+	private static void restorePlateBlocks(ServerWorld world, PlateBlocks blocks) {
+		BlockPos.Mutable pos = new BlockPos.Mutable();
+		for (int y = blocks.minY; y < blocks.minY + blocks.height; y++) {
+			for (int z = -blocks.size / 2; z < blocks.size / 2; z++) {
+				for (int x = -blocks.size / 2; x < blocks.size / 2; x++) {
+					BlockState state = blocks.states[blocks.index(x, y, z)];
+					if (state == null || world.getBlockState(pos.set(x, y, z)) == state) {
+						continue; // fast path: nothing changed at this cell
+					}
+					world.setBlockState(pos.set(x, y, z), state,
+							net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE);
+				}
+			}
+		}
+		for (Map.Entry<BlockPos, NbtCompound> entry : blocks.blockEntities.entrySet()) {
+			BlockEntity blockEntity = world.getBlockEntity(entry.getKey());
+			if (blockEntity != null) {
+				blockEntity.readNbt(entry.getValue());
+				blockEntity.markDirty();
 			}
 		}
 	}

@@ -21,7 +21,12 @@ import java.util.Set;
  *       {@code blockReplaced}, {@code mobsCleared}, {@code mobsClearedArea})
  *       — they are re-checked against the world every time the condition is
  *       evaluated, so e.g. a lever flipped back off stops matching
- *       {@code lever[powered=true]} again.</li>
+ *       {@code lever[powered=true]} again. The two {@code mobsCleared} checks
+ *       are <b>armed</b> first: they only hold once at least one monster was
+ *       actually seen on the plate / in the box during this session, so an
+ *       empty plate (an adventure whose guardians spawn on join, or the very
+ *       first tick before a spawn rule's mobs are counted) is not vacuously
+ *       "cleared".</li>
  * </ul>
  *
  * <p>Pure Java on purpose: evaluation runs against {@link WorldProbe} and
@@ -181,11 +186,11 @@ public final class Condition {
 				return false;
 			}
 		}
-		if (this.mobsCleared != null && probe.monstersInPlate() > 0) {
+		if (this.mobsCleared != null && (!events.monstersSeenOnPlate() || probe.monstersInPlate() > 0)) {
 			return false;
 		}
-		if (this.mobsClearedArea != null && probe.monstersInArea(
-				this.mobsClearedArea.from(), this.mobsClearedArea.to()) > 0) {
+		if (this.mobsClearedArea != null && (!events.monstersSeenInArea(this.mobsClearedArea)
+				|| probe.monstersInArea(this.mobsClearedArea.from(), this.mobsClearedArea.to()) > 0)) {
 			return false;
 		}
 		if (this.chestFound != null && !events.chestFound()) {
@@ -322,8 +327,10 @@ public final class Condition {
 		private final Set<Pos> placed = new LinkedHashSet<>();
 		private final Set<Pos> used = new LinkedHashSet<>();
 		private final Set<String> killed = new LinkedHashSet<>();
+		private final Set<Area> areasWithMonsters = new LinkedHashSet<>();
 		private volatile boolean chestFound;
 		private volatile boolean playerJoined;
+		private volatile boolean monstersOnPlate;
 
 		public void noteMined(Pos pos) {
 			this.mined.add(pos);
@@ -339,6 +346,16 @@ public final class Condition {
 
 		public void noteKilled(String uuid) {
 			this.killed.add(uuid);
+		}
+
+		/** Primes the plate-wide {@code mobsCleared} arm (a monster is on the plate right now). */
+		public void noteMonstersOnPlate() {
+			this.monstersOnPlate = true;
+		}
+
+		/** Primes the {@code mobsClearedArea} arm for one box (a monster is in it right now). */
+		public void noteMonstersInArea(Area area) {
+			this.areasWithMonsters.add(area);
 		}
 
 		public void noteChestFound() {
@@ -371,6 +388,16 @@ public final class Condition {
 
 		public boolean playerJoined() {
 			return this.playerJoined;
+		}
+
+		/** Whether at least one monster was seen on the plate during this session. */
+		public boolean monstersSeenOnPlate() {
+			return this.monstersOnPlate;
+		}
+
+		/** Whether at least one monster was seen inside the given box during this session. */
+		public boolean monstersSeenInArea(Area area) {
+			return this.areasWithMonsters.contains(area);
 		}
 	}
 }

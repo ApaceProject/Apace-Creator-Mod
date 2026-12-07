@@ -105,6 +105,53 @@ class AdventureSessionTest {
 	}
 
 	@Test
+	void clearedPlateDoesNotFireOnAnEmptyPlate() {
+		FakeWorld world = new FakeWorld();
+		RecordingExecutor executor = new RecordingExecutor();
+		AdventureSession session = new AdventureSession(spec(List.of(new Rule("r",
+				Condition.builder().mobsCleared().build(), List.of(Action.chest())))), world, executor);
+
+		// The plate has never held a monster — not vacuously "cleared".
+		session.tick();
+		session.tick();
+		assertTrue(executor.log.isEmpty());
+
+		world.monstersInPlate = 2; // the guardians arrive
+		session.tick();
+		assertTrue(executor.log.isEmpty());
+		world.monstersInPlate = 0; // and fall
+		session.tick();
+		assertEquals(List.of("chest"), executor.log);
+	}
+
+	@Test
+	void clearedAreaWaitsUntilItsMonstersWereSeen() {
+		// The Ruined Shrine shape: guardians spawn when the player joins, the
+		// chest waits for the area being cleared. On the first tick the spawn
+		// rule's mobs are not counted yet — the chest must not appear then.
+		FakeWorld world = new FakeWorld();
+		world.playersOnPlate = 1;
+		RecordingExecutor executor = new RecordingExecutor();
+		AdventureSession session = new AdventureSession(spec(List.of(
+				new Rule("spawn", Condition.builder().playerJoined().build(),
+						List.of(Action.spawnMob("minecraft:skeleton", new Pos(0, 65, -4), 1))),
+				new Rule("chest",
+						Condition.builder().mobsClearedArea(new Pos(-5, 63, -6), new Pos(4, 69, 3)).build(),
+						List.of(Action.chest())))), world, executor);
+
+		session.tick(); // guardians spawn this tick — the area is still empty
+		assertEquals(List.of("spawnMob"), executor.log);
+
+		world.monstersInArea = 3; // the spawned guardians are alive in the box
+		session.tick();
+		assertEquals(List.of("spawnMob"), executor.log);
+
+		world.monstersInArea = 0; // the last guardian falls
+		session.tick();
+		assertEquals(List.of("spawnMob", "chest"), executor.log);
+	}
+
+	@Test
 	void welcomeRuleFiresOnTheFirstTickWhenAPlayerIsOnThePlate() {
 		FakeWorld world = new FakeWorld();
 		world.playersOnPlate = 1; // the tester stands on the plate as the playtest begins

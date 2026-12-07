@@ -100,8 +100,8 @@ when **every** one of them holds (see [AND semantics](#and-semantics)).
 | `block.removed(x y z)` | live | the position is air right now |
 | `block.replaced(x y z, <block>)` | live | the block at the position is now the given spec |
 | `mob.killed(<uuid>)` | latched | that specific mob died during the playtest |
-| `mobs.cleared()` | live | no monsters are alive anywhere on the plate |
-| `mobs.cleared(x1 y1 z1, x2 y2 z2)` | live | no monsters are alive inside the box from..to |
+| `mobs.cleared()` | live | no monsters are alive anywhere on the plate — armed only once at least one monster was seen there |
+| `mobs.cleared(x1 y1 z1, x2 y2 z2)` | live | no monsters are alive inside the box from..to — armed only once the box held at least one monster |
 | `chest.found()` | latched | the adventure chest's hiding cell was mined through/uncovered |
 | `player.joined()` | latched | any player is inside the plate bounds — true from the first tick someone is on the plate |
 
@@ -126,6 +126,11 @@ The Earth "kill all hostile mobs" classic: the chest appears when the last
 monster on the plate dies. The area form scopes it —
 `mobs.cleared(-6 6 -6, 0 12 0)` — so monsters elsewhere on the plate do not
 block the rule.
+
+A `cleared` check counts only after at least one monster was actually seen on
+the plate / in the box during the playtest. An adventure whose guardians
+spawn when the player joins does not hand out the chest on the empty first
+tick — the check waits until its monsters exist, then waits for them to die.
 
 ```
 adventure trigger when mob.killed(7f3d9a2e-...) then message.show(The pack leader is down!)
