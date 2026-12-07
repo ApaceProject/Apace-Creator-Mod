@@ -53,7 +53,8 @@ Reference material:
    every problem, numbered; then `/adventure start` drops you into survival:
    mobs wake up, command blocks vanish and the chest goes into hiding. Play it
    through, then `/adventure stop` restores the authoring world exactly
-   (command blocks back, chest cell back, mobs frozen, your game mode back).
+   (command blocks back, chest cell back, mobs back at their authored spots —
+   killed ones respawn, rule-spawned ones vanish — your game mode back).
 6. **Export** — game menu → **Apace Buildplate → Export Buildplate
    (.buildplate)**. The file lands in `.minecraft/Apace-Creator/Exports/`;
    upload it in the Apace panel (**Admin → Import Buildplate**) and it becomes
@@ -107,7 +108,7 @@ All commands run in the buildplate world (singleplayer / LAN).
 | --- | --- |
 | `/adventure` or `/adventure help` | The command list |
 | `/adventure start` | Arms a playtest: survival mode, mobs awake, chest hidden, command blocks compiled in |
-| `/adventure stop` | Ends the playtest and restores the authoring world exactly |
+| `/adventure stop` | Ends the playtest and restores the authoring world exactly (authored mobs respawn at their spots, rule-spawned mobs vanish) |
 | `/adventure status` | Playtest progress (which rules fired) or the authored adventure summary |
 | `/adventure set name <text>` | Display name |
 | `/adventure set author <text>` | Author name |

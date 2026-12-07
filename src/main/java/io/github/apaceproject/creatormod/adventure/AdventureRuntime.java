@@ -5,8 +5,10 @@ import io.github.apaceproject.creatormod.ApaceState;
 import io.github.apaceproject.creatormod.util.MobFreeze;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.block.BlockState;
@@ -16,6 +18,7 @@ import net.minecraft.block.entity.CommandBlockBlockEntity;
 import net.minecraft.block.entity.ChestBlockEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
+import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.mob.Monster;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -45,7 +48,11 @@ import org.jetbrains.annotations.Nullable;
  * session simulates Minecraft Earth, where mobs wander and fight normally),
  * the chest is hidden behind its cover block and the authoring command
  * blocks are removed from the world (their rules are compiled into the armed
- * session) and restored on stop. Nothing is ever written to NBT, so an armed
+ * session) and restored on stop. The playtest's mob simulation is undone the
+ * same way: mobs its rules spawned are discarded, and every authored plate
+ * mob respawns from its start snapshot — killed ones come back to life and
+ * survivors return to their authored spots. Nothing is ever written to the
+ * world's saved data (the mob snapshots are in-memory copies), so an armed
  * playtest can never leak into an exported buildplate.
  */
 public final class AdventureRuntime {
@@ -61,6 +68,8 @@ public final class AdventureRuntime {
 		final AdventureSession session;
 		final Map<BlockPos, BlockState> commandBlockStates = new HashMap<>();
 		final Map<BlockPos, NbtCompound> commandBlockData = new HashMap<>();
+		final Map<UUID, NbtCompound> authoredMobs = new HashMap<>();
+		final Set<UUID> playtestMobs = new HashSet<>();
 		final Map<UUID, GameMode> previousGameModes = new HashMap<>();
 		BlockState originalChestState;
 		boolean chestRevealed;
@@ -120,6 +129,10 @@ public final class AdventureRuntime {
 			world.setBlockState(chestPos, cover != null ? cover : Blocks.COBBLESTONE.getDefaultState(),
 					net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE);
 		}
+		// Snapshot every authored mob on the plate: the playtest is a simulation,
+		// and stop() ends it by respawning each of them from this snapshot —
+		// killed mobs come back to life, survivors return to their authored spot.
+		snapshotAuthoredMobs(world, armed);
 		MobFreeze.suspend(world);
 		// A playtest plays like Earth: the testers are switched to survival so
 		// they dig, fight and open the chest as a player would. Each player's
@@ -162,6 +175,7 @@ public final class AdventureRuntime {
 			world.setBlockState(chestPos, armed.originalChestState,
 					net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE);
 		}
+		restoreMobs(world, armed);
 		MobFreeze.resume(world);
 		for (ServerPlayerEntity player : world.getPlayers()) {
 			GameMode previousGameMode = armed.previousGameModes.get(player.getUuid());
@@ -247,12 +261,9 @@ public final class AdventureRuntime {
 
 		@Override
 		public int monstersInPlate() {
-			int plateMin = -this.size / 2;
-			int plateMax = this.size / 2 - 1;
 			int count = 0;
 			for (Entity entity : this.world.iterateEntities()) {
-				if (entity instanceof Monster && entity.getX() >= plateMin && entity.getX() <= plateMax + 1
-						&& entity.getZ() >= plateMin && entity.getZ() <= plateMax + 1) {
+				if (entity instanceof Monster && withinPlate(entity.getX(), entity.getZ(), this.size)) {
 					count++;
 				}
 			}
@@ -275,12 +286,9 @@ public final class AdventureRuntime {
 
 		@Override
 		public int playersOnPlate() {
-			int plateMin = -this.size / 2;
-			int plateMax = this.size / 2 - 1;
 			int count = 0;
 			for (ServerPlayerEntity player : this.world.getPlayers()) {
-				if (player.getX() >= plateMin && player.getX() <= plateMax + 1
-						&& player.getZ() >= plateMin && player.getZ() <= plateMax + 1) {
+				if (withinPlate(player.getX(), player.getZ(), this.size)) {
 					count++;
 				}
 			}
@@ -302,7 +310,7 @@ public final class AdventureRuntime {
 			case REMOVE_BLOCK -> world.setBlockState(toBlockPos(action.pos()),
 					Blocks.AIR.getDefaultState(),
 					net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE);
-			case SPAWN_MOB -> spawnMob(world, action);
+			case SPAWN_MOB -> spawnMob(world, armed, action);
 			case PLAY_SOUND -> playSound(world, action);
 			case MESSAGE -> broadcast(world.getServer(), action.text(), Formatting.AQUA);
 		}
@@ -333,7 +341,7 @@ public final class AdventureRuntime {
 				armed.session.spec().name());
 	}
 
-	private static void spawnMob(ServerWorld world, Action action) {
+	private static void spawnMob(ServerWorld world, Armed armed, Action action) {
 		Identifier id = Identifier.tryParse(action.mobType());
 		EntityType<?> type = id == null ? null : EntityType.get(action.mobType()).orElse(null);
 		if (type == null) {
@@ -348,6 +356,7 @@ public final class AdventureRuntime {
 			Pos pos = action.pos();
 			entity.refreshPositionAndAngles(pos.x() + 0.5D, pos.y(), pos.z() + 0.5D, 0.0F, 0.0F);
 			world.spawnEntity(entity);
+			armed.playtestMobs.add(entity.getUuid());
 		}
 	}
 
@@ -367,6 +376,59 @@ public final class AdventureRuntime {
 				player.playSound(sound, SoundCategory.BLOCKS, action.volume(), action.pitch());
 			}
 		}
+	}
+
+	/**
+	 * Snapshots every authored mob standing on the plate footprint, with its
+	 * full entity NBT (position, rotation, health, equipment, name — all of
+	 * it): {@link #restoreMobs} respawns each of them from this snapshot when
+	 * the playtest ends.
+	 */
+	private static void snapshotAuthoredMobs(ServerWorld world, Armed armed) {
+		int size = ApaceState.get(world).getSize();
+		for (Entity entity : world.iterateEntities()) {
+			if (entity instanceof MobEntity mob && withinPlate(entity.getX(), entity.getZ(), size)) {
+				NbtCompound nbt = new NbtCompound();
+				mob.writeNbt(nbt);
+				armed.authoredMobs.put(mob.getUuid(), nbt);
+			}
+		}
+	}
+
+	/**
+	 * Undoes the playtest's mob simulation: mobs the armed rules spawned are
+	 * playtest artifacts and are discarded, and every authored plate mob
+	 * respawns from its start snapshot — a killed one comes back to life at
+	 * its authored spot, and a survivor that wandered (or was pushed) during
+	 * the playtest returns there. The plate is exactly as built again.
+	 */
+	private static void restoreMobs(ServerWorld world, Armed armed) {
+		for (UUID uuid : armed.playtestMobs) {
+			Entity spawned = world.getEntity(uuid);
+			if (spawned != null) {
+				spawned.discard();
+			}
+		}
+		for (Map.Entry<UUID, NbtCompound> entry : armed.authoredMobs.entrySet()) {
+			Entity survivor = world.getEntity(entry.getKey());
+			if (survivor != null) {
+				survivor.discard(); // replaced by its snapshot respawn just below
+			}
+			Entity restored = EntityType.loadEntityWithPassengers(entry.getValue().copy(), world, entity -> entity);
+			if (restored != null) {
+				world.spawnEntity(restored);
+			}
+		}
+	}
+
+	/**
+	 * Whether a position lies inside the plate footprint, {@code -size/2 ..
+	 * size/2} block coordinates. Entity centers get one block of slack at the
+	 * upper edge: an entity standing on the last plate column has its center
+	 * in the {@code size/2} edge block.
+	 */
+	private static boolean withinPlate(double x, double z, int size) {
+		return x >= -size / 2 && x <= size / 2 && z >= -size / 2 && z <= size / 2;
 	}
 
 	/** Playtest chest loot per rarity, modeled on the Minecraft Earth adventure-chest drop tables. */
