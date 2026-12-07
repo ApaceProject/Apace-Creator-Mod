@@ -14,6 +14,7 @@ import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.GameRules;
 import net.minecraft.world.World;
 import net.minecraft.world.border.WorldBorder;
 import net.minecraft.world.biome.Biome;
@@ -312,6 +313,10 @@ public final class BuildplatePresets {
 		border.setSize(size);
 
 		world.setTimeOfDay(night ? 18000L : 1000L);
+		// The plate keeps its authored time forever (an Earth plate is a fixed
+		// diorama): a night plate must not roll into daylight, where its undead
+		// guardians would burn to death without a player ever touching them.
+		world.getGameRules().get(GameRules.DO_DAYLIGHT_CYCLE).set(false, server);
 		// Clear sky for the whole session (same call shape as vanilla "/weather
 		// clear"; durations are tick counts).
 		world.setWeather(600000, 0, false, false);

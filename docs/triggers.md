@@ -174,7 +174,7 @@ fires its actions **exactly once** per playtest, in the order they are written.
 | `chest.appear()` | Reveals the adventure chest (per-rarity loot; once per playtest) |
 | `block.set(x y z, <block>)` | Changes the block at the position to the given spec |
 | `block.remove(x y z)` | Removes the block at the position (becomes air) |
-| `mob.spawn(<type>, x y z, [count])` | Spawns `count` (default 1) mobs of the entity id at the position |
+| `mob.spawn(<type>, x y z, [count])` | Spawns `count` (default 1) mobs of the entity id at the position, initialized like a natural spawn (a skeleton comes with its bow) |
 | `sound.play(<sound>, [x y z])` | Plays a sound — at the position, or to every player when the position is omitted |
 | `message.show(<text>)` | Shows a chat message to every player on the plate |
 
@@ -196,6 +196,9 @@ Notes:
 * Mob types are entity ids (`minecraft:zombie`); sound ids are vanilla sound
   ids (`minecraft:block.note_block.pling`). Both are validated before a
   playtest or export runs.
+* Spawned mobs live by vanilla rules: undead guardians burn on a daytime
+  plate. If the adventure's mobs must survive sunlight, either author the
+  plate as night or pick mobs that do not burn.
 * Messages are free text (spaces allowed inside the parentheses); there is no
   text formatting in the DSL.
 
