@@ -16,6 +16,7 @@ import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.inventory.Inventory;
 import net.minecraft.world.RaycastContext;
 import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
@@ -209,7 +210,36 @@ public final class AdventureCommand {
 		}
 		String message = String.join("\n", AdventureCheck.okReport(scan.spec()));
 		source.sendFeedback(() -> Text.literal(message).formatted(Formatting.GREEN), false);
+		// A filled chest is the classic authoring surprise — worth a note, not
+		// a problem: the playtest still runs, the loot just is not the items.
+		String note = chestContentsNote(source, scan.spec());
+		if (note != null) {
+			source.sendFeedback(() -> Text.literal(note).formatted(Formatting.YELLOW), false);
+		}
 		return 1;
+	}
+
+	/**
+	 * The yellow chest-contents note for a passed check, or null when there is
+	 * no marked chest or it holds nothing (see
+	 * {@link AdventureCheck#chestContentsNote}).
+	 */
+	private static @Nullable String chestContentsNote(ServerCommandSource source, AdventureSpec spec) {
+		if (spec.chest() == null) {
+			return null;
+		}
+		BlockPos pos = new BlockPos(spec.chest().pos().x(), spec.chest().pos().y(), spec.chest().pos().z());
+		if (!(world(source).getBlockEntity(pos) instanceof Inventory inventory)) {
+			return null;
+		}
+		int stacks = 0;
+		for (int i = 0; i < inventory.size(); i++) {
+			if (!inventory.getStack(i).isEmpty()) {
+				stacks++;
+			}
+		}
+		return stacks == 0 ? null
+				: AdventureCheck.chestContentsNote(spec.chest().pos(), stacks, spec.rarity());
 	}
 
 	/**

@@ -76,6 +76,15 @@ digging only leaves a hole. The chest travels in `adventure.json` as
 `{"pos": [x,y,z]}`, with optional `carrier`/`cover` block specs overriding the
 cobblestone defaults.
 
+The placed chest is a **marker, not a container**: the rewards are rolled
+from the adventure's rarity when the chest is found — exactly how the Apace
+panel serves adventures to real players, and the playtest mirrors it. The
+buildplate format carries no chest inventory, so items you leave in the
+placed chest never travel and never become the loot; they stay in your
+authoring world (a playtest hands them back on `/adventure stop`). When
+`/adventure check` sees items inside the marked chest, it appends a yellow
+note saying so — the surprise stays out.
+
 ## The `.buildplate` file
 
 A regular ZIP carrying the plate twice:

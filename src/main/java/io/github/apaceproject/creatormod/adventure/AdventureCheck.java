@@ -130,6 +130,22 @@ public final class AdventureCheck {
 		return "Adventure check found " + problems + " problem" + (problems == 1 ? "" : "s") + ":";
 	}
 
+	/**
+	 * The non-blocking note {@code /adventure check} appends when the marked
+	 * chest holds items: authors naturally expect the chest contents to become
+	 * the adventure rewards, but the buildplate format carries no inventory —
+	 * the rewards are rolled from the adventure's rarity (the Apace panel does
+	 * exactly that for real players, and the playtest mirrors it). The placed
+	 * chest is only the position/carrier/cover marker; the items inside stay
+	 * in the authoring world.
+	 */
+	public static String chestContentsNote(Pos pos, int stacks, Rarity rarity) {
+		return "Note: the chest at " + pos.x() + " " + pos.y() + " " + pos.z() + " holds " + stacks
+				+ " item stack" + (stacks == 1 ? "" : "s") + " — they will not be the rewards: the loot is"
+				+ " rolled from the rarity (" + rarity.id() + "), and the buildplate format carries no chest"
+				+ " contents (docs/adventures.md).";
+	}
+
 	/** Where to look after a failed check. */
 	public static String fixHint() {
 		return "docs/triggers.md has the full syntax; docs/trigger-builder.html writes statements for you. "

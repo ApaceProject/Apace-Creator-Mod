@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
  * The pure report logic behind {@code /adventure check} and the export
  * screen's adventure status line: positioned parse problems, the chestless
  * chest.appear() problem, the valid-adventure summary with the inferred
- * chest mode, and the three precheck lines.
+ * chest mode, the three precheck lines, and the chest-contents note.
  */
 class AdventureCheckTest {
 	private static AdventureSpec spec(@Nullable ChestSpecHolder chest, List<Rule> rules) {
@@ -157,5 +157,20 @@ class AdventureCheckTest {
 						List.of(Action.message("Welcome!")))));
 		assertEquals("Adventure: T · common · 1 rule(s) · no chest",
 				AdventureCheck.screenStatusLine(AdventureCheck.decide(rulesOnly, 0)));
+	}
+
+	@Test
+	void notesThatChestContentsAreNotTheRewards() {
+		String note = AdventureCheck.chestContentsNote(new Pos(0, 66, -2), 3, Rarity.RARE);
+		assertTrue(note.startsWith("Note: the chest at 0 66 -2 holds 3 item stacks"),
+				"the note names the chest and the stack count: " + note);
+		assertTrue(note.contains("rolled from the rarity (rare)"),
+				"the note names the rarity: " + note);
+		assertTrue(note.contains("no chest contents"),
+				"the note says the format carries no chest contents: " + note);
+
+		String single = AdventureCheck.chestContentsNote(new Pos(1, 10, 1), 1, Rarity.COMMON);
+		assertTrue(single.contains("holds 1 item stack "),
+				"one stack is singular: " + single);
 	}
 }
