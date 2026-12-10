@@ -11,8 +11,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Delivers the buildplate world-start status messages to the host player: they
- * are generated during the server's first tick, before anyone is connected.
+ * Delivers the buildplate world-start status messages to the host player (they
+ * are generated during the server's first tick, before anyone is connected),
+ * and shows the adventures-docs hint on every join of a buildplate world.
  */
 @Mixin(PlayerManager.class)
 public abstract class PlayerManagerMixin {
@@ -20,5 +21,6 @@ public abstract class PlayerManagerMixin {
 	private void apace$onPlayerConnect(ClientConnection connection, ServerPlayerEntity player,
 			ConnectedClientData clientData, CallbackInfo ci) {
 		BuildplateWorldStart.deliverPendingMessages(player);
+		BuildplateWorldStart.sendAdventuresHint(player);
 	}
 }

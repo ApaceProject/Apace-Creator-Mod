@@ -9,6 +9,8 @@ import java.util.List;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.text.ClickEvent;
+import net.minecraft.text.HoverEvent;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.math.BlockPos;
@@ -29,6 +31,13 @@ import org.jetbrains.annotations.Nullable;
  * (see {@code PlayerManagerMixin}).
  */
 public final class BuildplateWorldStart {
+	/**
+	 * The site's Creator Mod page — the adventures documentation, with the
+	 * interactive trigger builder. Points at the stable site on purpose: the
+	 * page goes live there when the current dev-site redesign merges to main.
+	 */
+	private static final String ADVENTURES_DOCS_URL = "https://apaceproject.github.io/mod.html";
+
 	@Nullable
 	private static volatile List<Text> pendingMessages;
 
@@ -186,5 +195,37 @@ public final class BuildplateWorldStart {
 		for (Text message : messages) {
 			player.sendMessage(message, false);
 		}
+	}
+
+	/**
+	 * Chat hint for every join of a buildplate world — freshly created or
+	 * re-entered: where to learn building adventures for the plate. Called
+	 * from {@code PlayerManagerMixin} right after the held-back world-start
+	 * messages, so on a fresh world the player sees the setup lines first,
+	 * then this.
+	 */
+	public static void sendAdventuresHint(ServerPlayerEntity player) {
+		MinecraftServer server = player.getServer();
+		ServerWorld overworld = server == null ? null : server.getWorld(World.OVERWORLD);
+		if (overworld == null || !BuildplatePresets.isBuildplateWorld(overworld)) {
+			return; // Not a buildplate world: no hint.
+		}
+		player.sendMessage(adventuresHint(), false);
+	}
+
+	/**
+	 * The hint line itself: gray lead-in, then the aqua, clickable link to
+	 * the site's documentation page (short label, full URL on click).
+	 */
+	static Text adventuresHint() {
+		return Text.literal("You can learn how to create adventures here: ")
+				.formatted(Formatting.GRAY)
+				.append(Text.literal("apaceproject.github.io/mod.html")
+						.styled(style -> style
+								.withColor(Formatting.AQUA)
+								.withUnderline(true)
+								.withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, ADVENTURES_DOCS_URL))
+								.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+										Text.literal("Open the Creator Mod documentation")))));
 	}
 }
