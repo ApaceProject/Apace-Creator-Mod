@@ -19,6 +19,14 @@ The easiest and fastest way to build Minecraft Earth™ buildplates — a client
 > [!NOTE]
 > **Under active development.** No releases are published — grab the latest jar from the [GitHub Actions build artifacts](#getting-the-mod).
 
+## What's new
+
+* **Adventures end-to-end** — author hidden-chest adventures with the trigger DSL (`adventure trigger when mobs.cleared() then chest.appear()`), playtest them in place (`/adventure start` arms survival mode, awake mobs and the hidden chest; `/adventure stop` restores the authoring world block by block, chest contents included), validate with `/adventure check`, and export everything as `adventure.json` inside the `.buildplate`.
+* **The demo plate** — `The_Ruined_Shrine.buildplate` (in the repo's docs and the [dev site](https://apaceproject.github.io/dev/mod.html)) is a complete reference adventure: a night plate with zombie and skeleton guardians, a plate-wide `mobs.cleared()` chest reveal and a dig-for-gold secret.
+* **Night plates** — a plate keeps its authored time forever, so a night plate's undead guardians never burn at sunrise; the export screen's night flag travels with the file.
+* **Honest chest checks** — `/adventure check` notes when the marked chest holds items: adventure rewards are rolled from the rarity, not the chest contents (the buildplate format carries no inventory).
+* **Panel import, passively** — on the Apace panel's `dev` branch, `.buildplate` import starts nothing on its own: the file is accepted, stored as the clean plate, and applied when the server next starts.
+
 ## Disclaimer
 
 **Apace Creator Mod** is an independent, community-driven project and is **not affiliated with, authorized, maintained, endorsed, or sponsored** by Microsoft Corporation or Mojang Studios.
