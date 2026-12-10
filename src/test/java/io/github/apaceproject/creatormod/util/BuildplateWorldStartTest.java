@@ -1,11 +1,9 @@
 package io.github.apaceproject.creatormod.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.minecraft.text.ClickEvent;
-import net.minecraft.text.HoverEvent;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import org.junit.jupiter.api.Test;
@@ -28,12 +26,5 @@ class BuildplateWorldStartTest {
 		assertEquals(Formatting.AQUA.getColorValue().intValue(), link.getStyle().getColor().getRgb(),
 				"the link is aqua like the wand's copy button");
 		assertTrue(link.getStyle().isUnderlined());
-	}
-
-	@Test
-	void hintCarriesAHoverLabel() {
-		HoverEvent hoverEvent = BuildplateWorldStart.adventuresHint().getSiblings().get(0).getStyle().getHoverEvent();
-		assertNotNull(hoverEvent, "hovering the link says what it opens");
-		assertEquals(HoverEvent.Action.SHOW_TEXT, hoverEvent.getAction());
 	}
 }

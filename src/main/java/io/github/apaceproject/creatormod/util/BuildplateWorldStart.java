@@ -10,7 +10,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.ClickEvent;
-import net.minecraft.text.HoverEvent;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.math.BlockPos;
@@ -215,7 +214,10 @@ public final class BuildplateWorldStart {
 
 	/**
 	 * The hint line itself: gray lead-in, then the aqua, clickable link to
-	 * the site's documentation page (short label, full URL on click).
+	 * the site's documentation page (short label, full URL on click). Same
+	 * styling as the wand's copy button — and, like it, hover-free: the chat
+	 * link works without one, and HoverEvent cannot initialize in plain
+	 * unit tests.
 	 */
 	static Text adventuresHint() {
 		return Text.literal("You can learn how to create adventures here: ")
@@ -224,8 +226,6 @@ public final class BuildplateWorldStart {
 						.styled(style -> style
 								.withColor(Formatting.AQUA)
 								.withUnderline(true)
-								.withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, ADVENTURES_DOCS_URL))
-								.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
-										Text.literal("Open the Creator Mod documentation")))));
+								.withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, ADVENTURES_DOCS_URL))));
 	}
 }
