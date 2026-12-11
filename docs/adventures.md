@@ -117,24 +117,40 @@ All commands run in the buildplate world (singleplayer / LAN).
 | Command | What it does |
 | --- | --- |
 | `/adventure` or `/adventure help` | The command list |
-| `/adventure start` | Arms a playtest: survival mode, mobs awake, chest hidden, command blocks compiled in |
-| `/adventure stop` | Ends the playtest and restores the authoring world exactly (blocks and chest contents back, authored mobs respawn at their spots, rule-spawned mobs vanish) |
+| `/adventure start` | Arms a playtest two seconds after the command: survival mode, mobs awake, chest hidden, command blocks compiled in, barriers gone, time flowing |
+| `/adventure stop` | Ends the playtest and restores the authoring world exactly (blocks and chest contents back, authored mobs respawn at their spots, rule-spawned mobs vanish, the authored diorama time back) |
 | `/adventure status` | Playtest progress (which rules fired) or the authored adventure summary |
 | `/adventure set name <text>` | Display name |
 | `/adventure set author <text>` | Author name |
-| `/adventure set rarity <common\|uncommon\|rare\|epic>` | Rarity tier — drives the chest loot |
+| `/adventure set rarity <common\|uncommon\|rare\|epic>` | Rarity tier — drives the default chest loot |
 | `/adventure set chest` | Marks the chest you are looking at (raycast, ~6 blocks; plain or trapped chest) |
+| `/adventure set loot <item> <chance> constant <count>` | Chest loot entry: an exact count, at a percent chance |
+| `/adventure set loot <item> <chance> random <floor> <ceiling>` | Chest loot entry: a random count in a range |
+| `/adventure set loot clear` | Clears the custom loot table — back to the rarity defaults |
+| `/adventure trigger when ... then ...` | Command-block authoring text (parses as a valid command; arms with `/adventure start`) |
 | `/adventure check` | Validates the adventure before export — every problem, numbered |
 | `/adventure wand` | Gives the creator wand: right-click a block to copy its position, shift+right-click for an area |
 
-## Playtest chest loot (per rarity)
+## Playtest chest loot
 
-The revealed chest is filled with the tier's stacks, modeled on the Earth
-adventure-chest drop tables:
+The revealed chest rolls its stacks — **custom loot first**: every
+`/adventure set loot` entry drops independently at its chance, in a constant
+or random count:
 
-| Rarity | Loot |
-| --- | --- |
-| Common | torch ×2–5, apple ×1–2, bone ×1–3, wheat seeds ×1–3, wooden axe |
-| Uncommon | bow, bookshelf, cooked chicken ×1–3, stone shovel |
-| Rare | TNT, terracotta ×1–3, glowstone dust ×2–4, polished granite ×1–3 |
-| Epic | minecart, iron block, golden apple |
+```
+/adventure set loot minecraft:apple 100 random 1 5    — always an apple, 1–5 of them
+/adventure set loot minecraft:diamond 10 constant 1    — 10% for exactly one diamond
+/adventure set loot clear                              — back to the rarity defaults
+```
+
+An empty table — or one whose every roll missed — falls back to the rarity
+defaults, modeled on the Earth adventure-chest drop tables: a guaranteed
+base drop plus chance-gated extras, so two chests of the same rarity never
+look the same.
+
+| Rarity | Guaranteed | Chance-gated extras |
+| --- | --- | --- |
+| Common | torch ×2–4, apple ×1–2 | bone ×1–3 @80%, wheat seeds ×1–3 @60%, bread ×1–2 @50%, wooden axe @30%, leather ×1–2 @25% |
+| Uncommon | cooked chicken ×1–3 | arrows ×4–8 @80%, string ×1–3 @70%, bow @60%, stone shovel @50%, bookshelf @40%, iron ingot ×1–2 @30% |
+| Rare | glowstone dust ×2–4 | TNT ×1–2 @65%, polished granite ×1–4 @60%, terracotta ×2–6 @55%, name tag @25%, saddle @20%, golden apple @15% |
+| Epic | iron block | golden apple ×1–2 @60%, emerald ×1–3 @50%, diamond ×1–2 @35%, experience bottle ×1–2 @20%, minecart @30% |

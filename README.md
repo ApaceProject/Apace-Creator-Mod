@@ -7,7 +7,7 @@
 <p align="center">Build Minecraft Earth™ buildplates in singleplayer Minecraft and export them to Apace — right from the in-game game menu.</p>
 
 <p align="center">
-  <a href="https://github.com/ApaceProject/Apace-Creator-Mod/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/ApaceProject/Apace-Creator-Mod/build.yml?logo=github&style=flat-square&label=build" alt="Build"></a>
+  <a href="https://github.com/ApaceProject/Apace-Creator-Mod/releases"><img src="https://img.shields.io/github/downloads/ApaceProject/Apace-Creator-Mod/total?label=downloads&style=flat-square" alt="GitHub Downloads"></a>
   <img src="https://img.shields.io/badge/Minecraft-Java_1.20.4-62BE47?logo=minecraft&logoColor=white&style=flat-square" alt="Minecraft Java 1.20.4">
   <img src="https://img.shields.io/badge/Fabric-Loader_%3E%3D_0.15-C0B283?style=flat-square" alt="Fabric Loader 0.15 or newer">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="License"></a>
@@ -21,6 +21,8 @@ The easiest and fastest way to build Minecraft Earth™ buildplates — a client
 
 ## What's new
 
+* **Custom chest loot** — `/adventure set loot <item> <chance> constant <count>` and `... random <floor> <ceiling>` stack per-item chances and counts (say, a 100% apple ×1–5 plus a 10% diamond); an empty table — or one whose every roll missed — still falls back to the rarity defaults, which are richer and more varied now.
+* **Smoother playtests** — `/adventure start` arms two seconds after the command, the playtest runs in flowing time with the plate's barrier blocks out of the way, and `/adventure stop` brings back the authored diorama time exactly; trigger lines in command blocks now parse as valid (green) commands instead of the misleading red.
 * **Adventures end-to-end** — author hidden-chest adventures with the trigger DSL (`adventure trigger when mobs.cleared() then chest.appear()`), playtest them in place (`/adventure start` arms survival mode, awake mobs and the hidden chest; `/adventure stop` restores the authoring world block by block, chest contents included), validate with `/adventure check`, and export everything as `adventure.json` inside the `.buildplate`.
 * **The demo plate** — `The_Ruined_Shrine.buildplate` (in the repo's docs and the [dev site](https://apaceproject.github.io/dev/mod.html)) is a complete reference adventure: a night plate with zombie and skeleton guardians, a plate-wide `mobs.cleared()` chest reveal and a dig-for-gold secret.
 * **Night plates** — a plate keeps its authored time forever, so a night plate's undead guardians never burn at sunrise; the export screen's night flag travels with the file.
