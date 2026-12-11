@@ -62,20 +62,12 @@ public class PlateExportScreen extends Screen {
 	private static final Text SAVING_STATUS = Text.literal("Saving world…");
 	private static final Text EXPORTING_STATUS = Text.literal("Exporting buildplate…");
 	private static final Text OFFSET_ERROR = Text.literal("Enter a number between 0 and 200.");
-	private static final Text WARNING_HEADING = Text.literal("Blocks Minecraft Earth cannot show (they become air):");
+	private static final Text WARNING_HEADING = Text.literal("Unsupported blocks (become air):");
 	private static final Text SUCCESS_HEADING = Text.literal("Buildplate exported.");
-	/** One line telling the player what the exported file actually is. */
-	private static final Text ZIP_EXPLANATION = Text.literal(
-			"The .buildplate file holds the playable plate, an authoring part for re-importing it here, metadata, an optional adventure and a preview render — upload it to your Apace server.");
 	/** One line summarizing the adventure that went into the ZIP. */
-	private static final Text ADVENTURE_NONE_TEXT = Text.literal(
-			"No adventure embedded — place a chest and adventure command blocks (docs/adventures.md).");
+	private static final Text ADVENTURE_NONE_TEXT = Text.literal("No adventure embedded.");
 	/** Shown (green) when description, tags and type are all set for publishing. */
-	private static final Text PUBLISH_READY_TEXT = Text.literal(
-			"Community publication metadata complete — description, tags and type are set.");
-	/** Shown (gray) under the missing-values warning: the export itself never waits. */
-	private static final Text PUBLISH_LOCAL_OK_TEXT = Text.literal(
-			"Exporting stays allowed for local use — /buildplate help lists the commands.");
+	private static final Text PUBLISH_READY_TEXT = Text.literal("Ready to publish.");
 
 	/** Readability cap for the unsupported-blocks list. */
 	private static final int MAX_WARNING_ENTRIES = 10;
@@ -83,8 +75,8 @@ public class PlateExportScreen extends Screen {
 	/** The community metadata block: one line each for description, tags, and type · price. */
 	private static final int METADATA_LINES = 3;
 	private static final int METADATA_LINE_PITCH = 10;
-	/** Reserved publication lines: the (possibly missing) warning plus the local-use note. */
-	private static final int PUBLICATION_BLOCK_PITCH = 28;
+	/** Reserved publication line: the (possibly missing) warning. */
+	private static final int PUBLICATION_BLOCK_PITCH = 16;
 	private static final int OFFSET_FIELD_WIDTH = 50;
 	private static final int BUTTON_HEIGHT = ButtonWidget.DEFAULT_HEIGHT;
 	private static final int WIDE_BUTTON_WIDTH = 200;
@@ -450,11 +442,8 @@ public class PlateExportScreen extends Screen {
 		int centerX = this.width / 2;
 		context.drawCenteredTextWithShadow(this.textRenderer, this.title, centerX, this.titleY(), TITLE_COLOR);
 
-		// Summary block: size, ground level and time of day, plus one line on
-		// what the exported ZIP contains.
+		// Summary block: size, ground level and time of day.
 		context.drawCenteredTextWithShadow(this.textRenderer, this.summaryLine(), centerX, this.summaryY(), TEXT_COLOR);
-		context.drawCenteredTextWithShadow(this.textRenderer, ZIP_EXPLANATION, centerX, this.summaryY() + 10,
-				HELPER_COLOR);
 
 		// Label left of the offset field, vertically centered against it.
 		int labelWidth = this.textRenderer.getWidth(OFFSET_LABEL);
@@ -569,10 +558,8 @@ public class PlateExportScreen extends Screen {
 			return;
 		}
 		context.drawCenteredTextWithShadow(this.textRenderer,
-				Text.literal(this.clip("Community publication is not possible yet — missing: "
-						+ String.join(", ", missing))),
+				Text.literal(this.clip("Missing for publishing: " + String.join(", ", missing))),
 				centerX, y, WARNING_COLOR);
-		context.drawCenteredTextWithShadow(this.textRenderer, PUBLISH_LOCAL_OK_TEXT, centerX, y + 10, HELPER_COLOR);
 	}
 
 	/**
@@ -600,8 +587,7 @@ public class PlateExportScreen extends Screen {
 		y += WARNING_LINE_PITCH;
 
 		int bottomLimit = this.height - 34;
-		int maxEntries = Math.max(0,
-				Math.min(MAX_WARNING_ENTRIES, (bottomLimit - y) / WARNING_LINE_PITCH - 1));
+		int maxEntries = Math.max(0, Math.min(MAX_WARNING_ENTRIES, (bottomLimit - y) / WARNING_LINE_PITCH));
 		List<Map.Entry<String, Integer>> entries = new ArrayList<>(this.unsupportedBlocks.entrySet());
 		int shown = 0;
 		int x = centerX - 130;
@@ -619,12 +605,8 @@ public class PlateExportScreen extends Screen {
 			if (hidden > 0) {
 				context.drawTextWithShadow(this.textRenderer,
 						Text.literal("  …and " + hidden + " more"), x, y, WARNING_COLOR);
-				y += WARNING_LINE_PITCH;
 			}
 		}
-		context.drawTextWithShadow(this.textRenderer,
-				Text.literal("  They still work in normal Minecraft — only the AR view is affected."),
-				x, Math.min(y, bottomLimit - WARNING_LINE_PITCH), HELPER_COLOR);
 	}
 
 	/** The color of the adventure status line: green, gray or yellow. */
@@ -645,7 +627,7 @@ public class PlateExportScreen extends Screen {
 	}
 
 	private int offsetRowY() {
-		return this.summaryY() + 26;
+		return this.summaryY() + 18;
 	}
 
 	private int nightCheckboxY() {
