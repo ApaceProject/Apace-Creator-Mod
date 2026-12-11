@@ -1,8 +1,11 @@
 package io.github.apaceproject.creatormod.adventure;
 
 import io.github.apaceproject.creatormod.ApaceCreatorModClient;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.datafixer.DataFixTypes;
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtList;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.world.PersistentState;
 import org.jetbrains.annotations.Nullable;
@@ -30,6 +33,7 @@ public class AdventureState extends PersistentState {
 	@Nullable private String chestCarrier;
 	@Nullable private String chestCover;
 	@Nullable private String importedAdventure;
+	private List<LootEntry> loot = new ArrayList<>();
 
 	public static AdventureState get(ServerWorld world) {
 		return world.getPersistentStateManager().getOrCreate(TYPE, STATE_ID);
@@ -46,6 +50,12 @@ public class AdventureState extends PersistentState {
 		state.chestCover = nbt.contains("chestCover") ? nbt.getString("chestCover") : null;
 		// A legacy "chestMode" key is simply not read — the mode is inferred.
 		state.importedAdventure = nbt.contains("importedAdventure") ? nbt.getString("importedAdventure") : null;
+		NbtList loot = nbt.getList("loot", NbtCompound.COMPOUND_TYPE);
+		for (int i = 0; i < loot.size(); i++) {
+			NbtCompound entry = loot.getCompound(i);
+			state.loot.add(new LootEntry(entry.getString("item"), entry.getInt("chance"),
+					entry.getInt("min"), entry.getInt("max")));
+		}
 		return state;
 	}
 
@@ -73,6 +83,18 @@ public class AdventureState extends PersistentState {
 		}
 		if (this.importedAdventure != null) {
 			nbt.putString("importedAdventure", this.importedAdventure);
+		}
+		if (!this.loot.isEmpty()) {
+			NbtList loot = new NbtList();
+			for (LootEntry entry : this.loot) {
+				NbtCompound compound = new NbtCompound();
+				compound.putString("item", entry.item());
+				compound.putInt("chance", entry.chance());
+				compound.putInt("min", entry.minCount());
+				compound.putInt("max", entry.maxCount());
+				loot.add(compound);
+			}
+			nbt.put("loot", loot);
 		}
 		return nbt;
 	}
@@ -103,6 +125,28 @@ public class AdventureState extends PersistentState {
 
 	@Nullable public String importedAdventure() {
 		return this.importedAdventure;
+	}
+
+	/**
+	 * The authored loot-table entries ({@code /adventure set loot}); an empty
+	 * list means the chest uses the rarity default table.
+	 */
+	public List<LootEntry> loot() {
+		return List.copyOf(this.loot);
+	}
+
+	/** Appends one loot-table entry ({@code /adventure set loot}). */
+	public void addLoot(LootEntry entry) {
+		this.loot.add(entry);
+		this.markDirty();
+	}
+
+	/** Clears the authored loot table — back to the rarity defaults. */
+	public void clearLoot() {
+		if (!this.loot.isEmpty()) {
+			this.loot.clear();
+			this.markDirty();
+		}
 	}
 
 	public void setName(String name) {
