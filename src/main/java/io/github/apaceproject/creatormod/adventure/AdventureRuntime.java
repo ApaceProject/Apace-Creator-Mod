@@ -20,7 +20,6 @@ import net.minecraft.entity.EntityType;
 import net.minecraft.entity.SpawnReason;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.mob.Monster;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.registry.Registries;
@@ -35,6 +34,7 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.world.GameMode;
+import net.minecraft.world.GameRules;
 import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
 
@@ -46,9 +46,12 @@ import org.jetbrains.annotations.Nullable;
  *
  * <p>While a playtest is armed: mobs move (the mob freeze is suspended — the
  * session simulates Minecraft Earth, where mobs wander and fight normally),
- * the chest is hidden behind its cover block and the authoring command
- * blocks are removed from the world (their rules are compiled into the armed
- * session). Nothing of the playtest survives {@code /adventure stop}: every
+ * the chest is hidden behind its cover block, the authoring command blocks
+ * are removed from the world (their rules are compiled into the armed
+ * session), the plate's barrier blocks vanish for the playthrough, and time
+ * flows ({@code doDaylightCycle} on) — the authored diorama's time of day
+ * comes back on {@code /adventure stop}. Nothing of the playtest survives
+ * {@code /adventure stop}: every
  * block the playtest changed — mined, placed or rewritten by rules — is
  * restored from a start snapshot, block entities included (the chest keeps
  * its authored contents and never keeps playtest loot), mobs its rules
@@ -59,8 +62,31 @@ import org.jetbrains.annotations.Nullable;
  * into an exported buildplate.
  */
 public final class AdventureRuntime {
+	/** How many ticks pass between {@code /adventure start} and the arming (~2 s). */
+	public static final int START_DELAY_TICKS = 40;
+
 	/** Worlds with an armed playtest; keyed by identity (server thread only). */
 	private static final Map<ServerWorld, Armed> ACTIVE = new ConcurrentHashMap<>();
+
+	/**
+	 * A start that has been typed but not yet armed: validated up front (errors
+	 * reply immediately), armed a moment later on the server tick (see
+	 * {@link #START_DELAY_TICKS}). {@code /adventure stop} cancels it.
+	 */
+	private static final class PendingStart {
+		final ServerWorld world;
+		final AdventureAuthoring.Built built;
+		int countdown;
+
+		PendingStart(ServerWorld world, AdventureAuthoring.Built built, int countdown) {
+			this.world = world;
+			this.built = built;
+			this.countdown = countdown;
+		}
+	}
+
+	@Nullable
+	private static PendingStart pendingStart;
 
 	private AdventureRuntime() {
 	}
@@ -74,6 +100,9 @@ public final class AdventureRuntime {
 		final Map<UUID, NbtCompound> authoredMobs = new HashMap<>();
 		final Set<UUID> playtestMobs = new HashSet<>();
 		final Map<UUID, GameMode> previousGameModes = new HashMap<>();
+		/** The diorama's time of day and daylight-cycle flag, restored on stop. */
+		long timeOfDayAtStart;
+		boolean daylightCycleAtStart;
 		boolean chestRevealed;
 
 		Armed(ServerWorld world, AdventureSpec spec) {
@@ -87,7 +116,11 @@ public final class AdventureRuntime {
 		return ACTIVE.containsKey(world);
 	}
 
-	/** Arms a playtest: returns a human-readable success or error message. */
+	/**
+	 * Arms a playtest: validates right away (problems reply immediately), then
+	 * arms the session {@link #START_DELAY_TICKS} ticks later — the testers get
+	 * a moment to breathe before survival mode hits.
+	 */
 	public static synchronized String start(MinecraftServer server) {
 		ServerWorld world = server.getWorld(World.OVERWORLD);
 		if (world == null) {
@@ -95,6 +128,9 @@ public final class AdventureRuntime {
 		}
 		if (isArmed(world)) {
 			return "An adventure playtest is already running — /adventure stop first.";
+		}
+		if (pendingStart != null) {
+			return "An adventure start is already armed — it begins in a moment. /adventure stop cancels it.";
 		}
 		if (!ApaceState.get(world).isConfigured()) {
 			return "This is not a buildplate world — adventures playtest on buildplate worlds.";
@@ -113,6 +149,13 @@ public final class AdventureRuntime {
 			return "Adventure has problems: " + String.join("; ", problems);
 		}
 
+		pendingStart = new PendingStart(world, built, START_DELAY_TICKS);
+		return "Arming '" + built.spec().name() + "' (" + built.spec().rarity().id() + ") in ~2 seconds —"
+				+ " survival mode, mobs awake. /adventure stop cancels.";
+	}
+
+	/** The world-side arming (runs on the server tick once the delay elapsed). */
+	private static void arm(ServerWorld world, AdventureAuthoring.Built built) {
 		Armed armed = new Armed(world, built.spec());
 		// Snapshot the authored plate before the playtest touches anything:
 		// blocks, block entities and (just below) mobs. stop() restores the
@@ -132,6 +175,16 @@ public final class AdventureRuntime {
 			world.setBlockState(chestPos, cover != null ? cover : Blocks.COBBLESTONE.getDefaultState(),
 					net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE);
 		}
+		// The plate's barrier blocks (the corner marker and any authored
+		// invisible walls) vanish for the playthrough — the plate snapshot
+		// brings every one of them back on stop.
+		removePlateBarriers(world);
+		// A playtest plays in flowing time: the diorama's authored time of day
+		// and cycle flag are saved here and restored on stop, so a night plate
+		// is night again after the adventure.
+		armed.timeOfDayAtStart = world.getTimeOfDay();
+		armed.daylightCycleAtStart = world.getGameRules().getBoolean(GameRules.DO_DAYLIGHT_CYCLE);
+		world.getGameRules().get(GameRules.DO_DAYLIGHT_CYCLE).set(true, world.getServer());
 		// Snapshot every authored mob on the plate: the playtest is a simulation,
 		// and stop() ends it by respawning each of them from this snapshot —
 		// killed mobs come back to life, survivors return to their authored spot.
@@ -150,25 +203,34 @@ public final class AdventureRuntime {
 		// the plate, so a welcome rule (player.joined() then message.show(...))
 		// fires immediately when the playtest begins.
 		armed.session.tick();
-		broadcast(server, "Adventure '" + built.spec().name() + "' (" + built.spec().rarity().id()
+		broadcast(world.getServer(), "Adventure '" + built.spec().name() + "' (" + built.spec().rarity().id()
 				+ ") started — " + built.spec().rules().size() + " rule(s) armed, testers are in survival. /adventure stop ends it.", Formatting.GREEN);
-		return "Started: " + built.spec().name();
 	}
 
-	/** Disarms the playtest and restores the authoring world. */
+	/** Disarms the playtest (or cancels a pending start) and restores the authoring world. */
 	public static synchronized String stop(MinecraftServer server) {
 		ServerWorld world = server.getWorld(World.OVERWORLD);
+		boolean cancelledPending = pendingStart != null;
+		pendingStart = null;
 		if (world == null || !isArmed(world)) {
-			return "No adventure playtest is running.";
+			return cancelledPending
+					? "Pending adventure start cancelled."
+					: "No adventure playtest is running.";
 		}
 		Armed armed = ACTIVE.remove(world);
 		// The authored plate back, block by block: everything the playtest
 		// changed — mined, placed, rewritten by rules, the compiled-out
-		// command blocks and the chest cell (its contents restored from the
-		// snapshot, so playtest loot never leaks into the authoring world).
+		// command blocks, the vanished barriers and the chest cell (its
+		// contents restored from the snapshot, so playtest loot never leaks
+		// into the authoring world).
 		restorePlateBlocks(world, armed.plateBlocks);
 		restoreMobs(world, armed);
 		MobFreeze.resume(world);
+		// The authored diorama time: night plates are night again, and the
+		// daylight cycle returns to whatever the author had (off by default).
+		world.setTimeOfDay(armed.timeOfDayAtStart);
+		world.getGameRules().get(GameRules.DO_DAYLIGHT_CYCLE)
+				.set(armed.daylightCycleAtStart, world.getServer());
 		for (ServerPlayerEntity player : world.getPlayers()) {
 			GameMode previousGameMode = armed.previousGameModes.get(player.getUuid());
 			if (previousGameMode != null) {
@@ -179,8 +241,24 @@ public final class AdventureRuntime {
 		return "Stopped.";
 	}
 
-	/** One evaluation pass per server tick (see IntegratedServerMixin). */
+	/**
+	 * One evaluation pass per server tick (see IntegratedServerMixin): first
+	 * the pending-start countdown (arming when it reaches zero), then every
+	 * armed session.
+	 */
 	public static void tick(MinecraftServer server) {
+		if (pendingStart != null) {
+			if (--pendingStart.countdown <= 0) {
+				PendingStart ready = pendingStart;
+				pendingStart = null;
+				// The world can only be the overworld here, and the pending
+				// start is validated; arming exactly once per server tick.
+				if (!isArmed(ready.world)) {
+					arm(ready.world, ready.built);
+				}
+			}
+			return; // arm() already ran the session's first tick
+		}
 		if (ACTIVE.isEmpty()) {
 			return;
 		}
@@ -323,8 +401,14 @@ public final class AdventureRuntime {
 				net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE);
 		BlockEntity blockEntity = world.getBlockEntity(pos);
 		if (blockEntity instanceof ChestBlockEntity chestEntity) {
-			Rarity rarity = armed.session.spec().rarity();
-			List<ItemStack> loot = AdventureLoot.forRarity(rarity, world.getRandom().nextLong());
+			// Authored loot entries first (/adventure set loot); the rarity
+			// default table only steps in when nothing is authored or every
+			// roll missed (see AdventureLoot.roll).
+			List<LootEntry> entries = AdventureState.get(world).loot();
+			List<AdventureLoot.Rolled> rolled = AdventureLoot.roll(entries, world.getRandom());
+			List<ItemStack> loot = rolled.isEmpty()
+					? AdventureLoot.forRarity(armed.session.spec().rarity(), world.getRandom().nextLong())
+					: AdventureLoot.stacks(rolled);
 			for (int i = 0; i < Math.min(loot.size(), chestEntity.size()); i++) {
 				chestEntity.setStack(i, loot.get(i));
 			}
@@ -433,6 +517,33 @@ public final class AdventureRuntime {
 	}
 
 	/**
+	 * Removes every barrier block inside the plate footprint — the corner
+	 * marker and any authored invisible walls — so nothing silently blocks
+	 * the playthrough. The plate snapshot still holds them all: stop()
+	 * restores every one.
+	 */
+	private static void removePlateBarriers(ServerWorld world) {
+		int size = ApaceState.get(world).getSize();
+		BlockPos.Mutable pos = new BlockPos.Mutable();
+		int removed = 0;
+		for (int y = world.getBottomY(); y < world.getTopY(); y++) {
+			for (int z = -size / 2; z < size / 2; z++) {
+				for (int x = -size / 2; x < size / 2; x++) {
+					if (world.getBlockState(pos.set(x, y, z)).isOf(Blocks.BARRIER)) {
+						world.setBlockState(pos, Blocks.AIR.getDefaultState(),
+								net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE);
+						removed++;
+					}
+				}
+			}
+		}
+		if (removed > 0) {
+			ApaceCreatorModClient.LOGGER.info("Adventure start: {} barrier block(s) removed for the playtest",
+					removed);
+		}
+	}
+
+	/**
 	 * The plate's authored blocks: a flat block-state grid over the plate
 	 * footprint (x/z) and the full world height (y), plus the sparse block
 	 * entity records (chest contents, command block data — everything a
@@ -532,49 +643,7 @@ public final class AdventureRuntime {
 		return x >= -size / 2 && x <= size / 2 && z >= -size / 2 && z <= size / 2;
 	}
 
-	/** Playtest chest loot per rarity, modeled on the Minecraft Earth adventure-chest drop tables. */
-	static final class AdventureLoot {
-		private AdventureLoot() {
-		}
-
-		public static List<ItemStack> forRarity(Rarity rarity, long seed) {
-			java.util.Random random = new java.util.Random(seed);
-			List<ItemStack> loot = new ArrayList<>();
-			switch (rarity) {
-				case COMMON -> {
-					loot.add(stack("minecraft:torch", 2 + random.nextInt(4)));
-					loot.add(stack("minecraft:apple", 1 + random.nextInt(2)));
-					loot.add(stack("minecraft:bone", 1 + random.nextInt(3)));
-					loot.add(stack("minecraft:wheat_seeds", 1 + random.nextInt(3)));
-					loot.add(stack("minecraft:wooden_axe", 1));
-				}
-				case UNCOMMON -> {
-					loot.add(stack("minecraft:bow", 1));
-					loot.add(stack("minecraft:bookshelf", 1));
-					loot.add(stack("minecraft:cooked_chicken", 1 + random.nextInt(3)));
-					loot.add(stack("minecraft:stone_shovel", 1));
-				}
-				case RARE -> {
-					loot.add(stack("minecraft:tnt", 1));
-					loot.add(stack("minecraft:terracotta", 1 + random.nextInt(3)));
-					loot.add(stack("minecraft:glowstone_dust", 2 + random.nextInt(3)));
-					loot.add(stack("minecraft:polished_granite", 1 + random.nextInt(3)));
-				}
-				case EPIC -> {
-					loot.add(stack("minecraft:minecart", 1));
-					loot.add(stack("minecraft:iron_block", 1));
-					loot.add(stack("minecraft:golden_apple", 1));
-				}
-			}
-			return loot;
-		}
-
-		private static ItemStack stack(String id, int count) {
-			Item item = Registries.ITEM.get(Identifier.tryParse(id));
-			return new ItemStack(item, count);
-		}
-	}
-
+	/** Playtest chest loot per rarity, modeled on the Minecraft Earth adventure-chest drop tables (see {@link AdventureLoot}). */
 	private static void broadcast(MinecraftServer server, String message, Formatting color) {
 		server.getPlayerManager().broadcast(Text.literal(message).formatted(color), false);
 	}
