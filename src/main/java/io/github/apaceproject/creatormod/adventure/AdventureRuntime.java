@@ -150,8 +150,7 @@ public final class AdventureRuntime {
 		}
 
 		pendingStart = new PendingStart(world, built, START_DELAY_TICKS);
-		return "Arming '" + built.spec().name() + "' (" + built.spec().rarity().id() + ") in ~2 seconds —"
-				+ " survival mode, mobs awake. /adventure stop cancels.";
+		return "Adventure starting.";
 	}
 
 	/** The world-side arming (runs on the server tick once the delay elapsed). */
@@ -201,10 +200,9 @@ public final class AdventureRuntime {
 		ACTIVE.put(world, armed);
 		// The very first tick latches playerJoined for anyone already standing on
 		// the plate, so a welcome rule (player.joined() then message.show(...))
-		// fires immediately when the playtest begins.
+		// fires immediately when the playtest begins. No chat announcement —
+		// the playtest simply starts ("Adventure starting." was the only reply).
 		armed.session.tick();
-		broadcast(world.getServer(), "Adventure '" + built.spec().name() + "' (" + built.spec().rarity().id()
-				+ ") started — " + built.spec().rules().size() + " rule(s) armed, testers are in survival. /adventure stop ends it.", Formatting.GREEN);
 	}
 
 	/** Disarms the playtest (or cancels a pending start) and restores the authoring world. */
