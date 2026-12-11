@@ -403,9 +403,11 @@ public final class AdventureRuntime {
 		if (blockEntity instanceof ChestBlockEntity chestEntity) {
 			// Authored loot entries first (/adventure set loot); the rarity
 			// default table only steps in when nothing is authored or every
-			// roll missed (see AdventureLoot.roll).
+			// roll missed (see AdventureLoot.roll). The world RNG seeds a plain
+			// java.util.Random so the rolling itself stays pure and testable.
 			List<LootEntry> entries = AdventureState.get(world).loot();
-			List<AdventureLoot.Rolled> rolled = AdventureLoot.roll(entries, world.getRandom());
+			List<AdventureLoot.Rolled> rolled = AdventureLoot.roll(entries,
+					new java.util.Random(world.getRandom().nextLong()));
 			List<ItemStack> loot = rolled.isEmpty()
 					? AdventureLoot.forRarity(armed.session.spec().rarity(), world.getRandom().nextLong())
 					: AdventureLoot.stacks(rolled);
