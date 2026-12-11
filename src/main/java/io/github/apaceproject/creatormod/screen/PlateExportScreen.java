@@ -2,6 +2,8 @@ package io.github.apaceproject.creatormod.screen;
 
 import io.github.apaceproject.creatormod.ApaceCreatorModClient;
 import io.github.apaceproject.creatormod.ApaceState;
+import io.github.apaceproject.creatormod.PlateMetadata;
+import io.github.apaceproject.creatormod.PlateMetadataState;
 import io.github.apaceproject.creatormod.adventure.AdventureAuthoring;
 import io.github.apaceproject.creatormod.adventure.AdventureCheck;
 import io.github.apaceproject.creatormod.adventure.AdventureSpec;
@@ -45,6 +47,12 @@ import org.jetbrains.annotations.Nullable;
  * of the whole plate (see {@code BuildplatePreview} — a dedicated camera render,
  * never a screenshot of the player's screen), and then performs the heavy region
  * file copying on a worker thread, keeping this screen responsive.
+ *
+ * <p>The screen also shows the plate's community metadata (description, tags,
+ * type, price — the {@code /buildplate} values that travel in the exported
+ * metadata JSON). While description, tags or type are unset it shows a yellow
+ * warning naming exactly what is missing: community publication waits for
+ * them, the export itself does not — the file works locally without them.
  */
 public class PlateExportScreen extends Screen {
 	private static final Text OFFSET_LABEL = Text.literal("Ground surface Y:");
@@ -62,10 +70,21 @@ public class PlateExportScreen extends Screen {
 	/** One line summarizing the adventure that went into the ZIP. */
 	private static final Text ADVENTURE_NONE_TEXT = Text.literal(
 			"No adventure embedded — place a chest and adventure command blocks (docs/adventures.md).");
+	/** Shown (green) when description, tags and type are all set for publishing. */
+	private static final Text PUBLISH_READY_TEXT = Text.literal(
+			"Community publication metadata complete — description, tags and type are set.");
+	/** Shown (gray) under the missing-values warning: the export itself never waits. */
+	private static final Text PUBLISH_LOCAL_OK_TEXT = Text.literal(
+			"Exporting stays allowed for local use — /buildplate help lists the commands.");
 
 	/** Readability cap for the unsupported-blocks list. */
 	private static final int MAX_WARNING_ENTRIES = 10;
 	private static final int WARNING_LINE_PITCH = 10;
+	/** The community metadata block: one line each for description, tags, and type · price. */
+	private static final int METADATA_LINES = 3;
+	private static final int METADATA_LINE_PITCH = 10;
+	/** Reserved publication lines: the (possibly missing) warning plus the local-use note. */
+	private static final int PUBLICATION_BLOCK_PITCH = 28;
 	private static final int OFFSET_FIELD_WIDTH = 50;
 	private static final int BUTTON_HEIGHT = ButtonWidget.DEFAULT_HEIGHT;
 	private static final int WIDE_BUTTON_WIDTH = 200;
@@ -106,6 +125,13 @@ public class PlateExportScreen extends Screen {
 	 */
 	@Nullable
 	private AdventureCheck.Precheck adventurePrecheck;
+	/**
+	 * The plate's community metadata (description, tags, type, price — the
+	 * {@code /buildplate} values), fetched from the integrated server the
+	 * same way as the adventure status; null until it arrives.
+	 */
+	@Nullable
+	private PlateMetadata plateMetadata;
 	/** Summary of the adventure embedded in the last export, or a hint line when none. */
 	private Text adventureStatus = ADVENTURE_NONE_TEXT;
 	/**
@@ -175,13 +201,19 @@ public class PlateExportScreen extends Screen {
 				.dimensions(centerX - WIDE_BUTTON_WIDTH / 2, this.height - 27, WIDE_BUTTON_WIDTH, BUTTON_HEIGHT)
 				.build());
 
-		// The authored adventure's status comes from the (paused) integrated
-		// server — the exact scan /adventure check runs — and is published
-		// back to this screen when it arrives (see ApaceMenuScreen).
+		// The authored adventure's status and the plate's community metadata
+		// come from the (paused) integrated server — the exact scan
+		// /adventure check runs, plus the /buildplate values that travel in
+		// the metadata JSON — and are published back to this screen when
+		// they arrive (see ApaceMenuScreen).
 		this.server.execute(() -> {
 			AdventureAuthoring.Scan scan = AdventureAuthoring.scan(this.server);
+			ServerWorld overworld = this.server.getWorld(World.OVERWORLD);
+			PlateMetadata metadata = overworld == null ? PlateMetadata.EMPTY
+					: PlateMetadataState.get(overworld).metadata();
 			this.executor.execute(() -> {
 				this.adventurePrecheck = AdventureCheck.decide(scan.spec(), scan.problems().size());
+				this.plateMetadata = metadata;
 			});
 		});
 	}
@@ -319,6 +351,12 @@ public class PlateExportScreen extends Screen {
 				}
 				final AdventureSpec adventureFinal = adventure;
 				final List<BlockPos> commandBlocksFinal = commandBlocks;
+				// The plate's community metadata (name, description, tags,
+				// type, price) travels in the metadata JSON — read it from the
+				// world state on this server thread, like the adventure above.
+				ServerWorld metadataWorld = this.server.getWorld(World.OVERWORLD);
+				final PlateMetadata metadataFinal = metadataWorld == null ? PlateMetadata.EMPTY
+						: PlateMetadataState.get(metadataWorld).metadata();
 				BuildplatePreview.Session session = null;
 			if (previewPath != null) {
 				// Arm the preview capture on the server thread (player
@@ -349,7 +387,7 @@ public class PlateExportScreen extends Screen {
 						}
 					}
 					BuildplateExporter.Result result = BuildplateExporter.export(this.server, size, offset,
-							night, preview, markerFinal, adventureFinal, commandBlocksFinal);
+							night, metadataFinal, preview, markerFinal, adventureFinal, commandBlocksFinal);
 					this.executor.execute(() -> this.onExportSucceeded(result));
 				} catch (Exception e) {
 					ApaceCreatorModClient.LOGGER.error("Buildplate export failed", e);
@@ -437,6 +475,22 @@ public class PlateExportScreen extends Screen {
 					centerX, this.adventureLineY(), this.adventureStatusColor());
 		}
 
+		// Community metadata block: the values that travel in the metadata
+		// JSON for community publishing — set values in plain text, unset
+		// ones dimmed. The publication warning below names exactly what is
+		// still missing; the export itself never waits for them.
+		if (this.plateMetadata != null) {
+			PlateMetadata metadata = this.plateMetadata;
+			int y = this.metadataY();
+			context.drawCenteredTextWithShadow(this.textRenderer, this.descriptionLine(metadata), centerX, y,
+					metadata.description() == null ? HELPER_COLOR : TEXT_COLOR);
+			context.drawCenteredTextWithShadow(this.textRenderer, this.tagsLine(metadata), centerX, y + 10,
+					metadata.tags().isEmpty() ? HELPER_COLOR : TEXT_COLOR);
+			context.drawCenteredTextWithShadow(this.textRenderer, this.typePriceLine(metadata), centerX, y + 20,
+					TEXT_COLOR);
+			this.renderPublicationStatus(context, centerX, this.publicationY());
+		}
+
 		if (!this.offsetValid && !this.exporting) {
 			context.drawCenteredTextWithShadow(this.textRenderer, OFFSET_ERROR,
 					centerX, this.offsetRowY() + BUTTON_HEIGHT + 3, ERROR_COLOR);
@@ -480,6 +534,61 @@ public class PlateExportScreen extends Screen {
 		return Text.literal("Plate size " + this.state.size() + "×" + this.state.size()
 				+ " · ground Y=" + this.exportOffset
 				+ " · " + (this.night ? "night" : "daytime"));
+	}
+
+	// --- the community metadata block ---------------------------------------
+
+	/** "Description: <text>" (or "(unset)"), clipped to the screen width. */
+	private Text descriptionLine(PlateMetadata metadata) {
+		String value = metadata.description();
+		return Text.literal(this.clip("Description: " + (value == null ? "(unset)" : value)));
+	}
+
+	/** "Tags: parkour, pvp" (or "(unset)"), clipped to the screen width. */
+	private Text tagsLine(PlateMetadata metadata) {
+		return Text.literal(this.clip("Tags: "
+				+ (metadata.tags().isEmpty() ? "(unset)" : String.join(", ", metadata.tags()))));
+	}
+
+	/** "Type: adventure · Price: 120 rubies" (either may be "(unset)"). */
+	private Text typePriceLine(PlateMetadata metadata) {
+		String type = metadata.type() == null ? "(unset)" : metadata.type().id();
+		String price = metadata.price() == null ? "(unset)" : metadata.price() + " rubies";
+		return Text.literal(this.clip("Type: " + type + " · Price: " + price));
+	}
+
+	/**
+	 * The publication verdict: green when description, tags and type are set,
+	 * otherwise the yellow warning naming exactly the missing values plus the
+	 * gray note that exporting for local use stays allowed.
+	 */
+	private void renderPublicationStatus(DrawContext context, int centerX, int y) {
+		List<String> missing = this.plateMetadata.missingPublicationFields();
+		if (missing.isEmpty()) {
+			context.drawCenteredTextWithShadow(this.textRenderer, PUBLISH_READY_TEXT, centerX, y, SUCCESS_COLOR);
+			return;
+		}
+		context.drawCenteredTextWithShadow(this.textRenderer,
+				Text.literal(this.clip("Community publication is not possible yet — missing: "
+						+ String.join(", ", missing))),
+				centerX, y, WARNING_COLOR);
+		context.drawCenteredTextWithShadow(this.textRenderer, PUBLISH_LOCAL_OK_TEXT, centerX, y + 10, HELPER_COLOR);
+	}
+
+	/**
+	 * One centered line clipped to the screen width (16 px margin), with an
+	 * ellipsis where it had to shrink — free text like the description may be
+	 * longer than the screen.
+	 */
+	private String clip(String value) {
+		int maxWidth = this.width - 16;
+		if (this.textRenderer.getWidth(value) <= maxWidth) {
+			return value;
+		}
+		while (!value.isEmpty() && this.textRenderer.getWidth(value + "…") > maxWidth) {
+			value = value.substring(0, value.length() - 1);
+		}
+		return value + "…";
 	}
 
 	private void renderWarnings(DrawContext context, int centerX, int startY) {
@@ -551,8 +660,18 @@ public class PlateExportScreen extends Screen {
 		return this.fileNameY() + 12;
 	}
 
+	/** The community metadata block: description, tags, type · price. */
+	private int metadataY() {
+		return this.adventureLineY() + 12;
+	}
+
+	/** The publication verdict line (or the missing-values warning). */
+	private int publicationY() {
+		return this.metadataY() + METADATA_LINES * METADATA_LINE_PITCH;
+	}
+
 	private int exportButtonY() {
-		return this.adventureLineY() + 14;
+		return this.publicationY() + PUBLICATION_BLOCK_PITCH;
 	}
 
 	private int statusY() {
