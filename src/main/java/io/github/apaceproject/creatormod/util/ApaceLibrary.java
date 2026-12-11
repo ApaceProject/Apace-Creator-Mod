@@ -1,8 +1,12 @@
 package io.github.apaceproject.creatormod.util;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import io.github.apaceproject.creatormod.ApaceCreatorModClient;
+import io.github.apaceproject.creatormod.PlateMetadata;
 import java.awt.Desktop;
 import java.io.File;
 import java.io.IOException;
@@ -39,10 +43,11 @@ import org.jetbrains.annotations.Nullable;
  * with the same container format the export flow produces and the Apace server
  * consumes: four {@code region/r.X.Z.mca} files, four {@code entities/r.X.Z.mca}
  * files and a root {@code buildplate_metadata.json}
- * ({@code {"version":1,"size":<8|16|32>,"offset":<int>,"night":<bool>}}).
- * Exports use {@link #BUILDPLATE_EXTENSION}; files ending in
- * {@link #ZIP_EXTENSION} are accepted as the same container so older exports
- * and third-party ZIPs keep importing.
+ * ({@code {"version":1,"size":<8|16|32>,"offset":<int>,"night":<bool>}} plus
+ * the optional community fields — name, description, tags, type, price — see
+ * {@link PlateMetadata}). Exports use {@link #BUILDPLATE_EXTENSION}; files
+ * ending in {@link #ZIP_EXTENSION} are accepted as the same container so older
+ * exports and third-party ZIPs keep importing.
  */
 public final class ApaceLibrary {
 	public static final String FOLDER_PATH = "Apace-Creator/Buildplates";
@@ -84,8 +89,12 @@ public final class ApaceLibrary {
 	private static final String INVALID_BAD_METADATA = "unreadable file";
 	private static final String INVALID_MISSING_REGIONS = "missing region files";
 
-	/** Parsed buildplate metadata (same shape the Apace server reads). */
-	public record Metadata(int size, int offset, boolean night) {
+	/**
+	 * Parsed buildplate metadata (same shape the Apace server reads): the v1
+	 * core (size, offset, night) plus the optional community fields carried
+	 * in {@link #plate} — empty for plain v1 files.
+	 */
+	public record Metadata(int size, int offset, boolean night, PlateMetadata plate) {
 	}
 
 	/** One library listing row. */
@@ -306,9 +315,13 @@ public final class ApaceLibrary {
 	}
 
 	/**
-	 * Parses the metadata JSON the same way the Apace server does
-	 * (version 1, {@code size} of 8/16/32, integer {@code offset}, boolean
-	 * {@code night}); returns null on any mismatch.
+	 * Parses the metadata JSON the same way the Apace server does (version 1,
+	 * {@code size} of 8/16/32, integer {@code offset}, boolean
+	 * {@code night}); returns null on any mismatch. The optional community
+	 * fields (name, description, tags, type, price — see
+	 * {@link PlateMetadata}) are read leniently: absent, wrong-typed or
+	 * unknown values are simply ignored, never a parse error, so plain v1
+	 * files and foreign files parse exactly as before.
 	 */
 	public static @Nullable Metadata parseMetadata(String json) {
 		try {
@@ -332,10 +345,46 @@ public final class ApaceLibrary {
 				return null;
 			}
 			boolean night = object.get("night").getAsBoolean();
-			return new Metadata(size, offset, night);
+			return new Metadata(size, offset, night, parsePlateMetadata(object));
 		} catch (RuntimeException e) {
 			return null;
 		}
+	}
+
+	/**
+	 * The optional community fields, read leniently: a field that is absent or
+	 * not the expected JSON type is ignored (null / empty), never a parse
+	 * error — unknown or future fields never break the import, and an unknown
+	 * {@code type} value reads as unset.
+	 */
+	private static PlateMetadata parsePlateMetadata(JsonObject object) {
+		String name = optionalString(object, "name");
+		String description = optionalString(object, "description");
+		List<String> tags = new ArrayList<>();
+		if (object.get("tags") instanceof JsonArray tagArray) {
+			for (JsonElement tag : tagArray) {
+				if (tag.isJsonPrimitive() && tag.getAsJsonPrimitive().isString()) {
+					tags.add(tag.getAsString());
+				}
+			}
+		}
+		String typeId = optionalString(object, "type");
+		Integer price = null;
+		if (object.get("price") instanceof JsonPrimitive primitive && primitive.isNumber()) {
+			// Gson's getAsInt() silently wraps out-of-range values, so read it as
+			// a double and keep it only when it lands inside the int range.
+			double value = primitive.getAsDouble();
+			if (Double.isFinite(value) && value >= 0 && value <= Integer.MAX_VALUE) {
+				price = (int) value;
+			}
+		}
+		return new PlateMetadata(name, description, tags, PlateMetadata.Type.tryParse(typeId), price);
+	}
+
+	/** The string at {@code key}, or null when absent or not a string. */
+	private static @Nullable String optionalString(JsonObject object, String key) {
+		return object.get(key) instanceof JsonPrimitive primitive && primitive.isString()
+				? primitive.getAsString() : null;
 	}
 
 	/** File-system-safe name for files derived from a plate name. */

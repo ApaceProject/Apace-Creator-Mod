@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.apaceproject.creatormod.PlateMetadata;
 import io.github.apaceproject.creatormod.adventure.Action;
 import io.github.apaceproject.creatormod.adventure.AdventureJson;
 import io.github.apaceproject.creatormod.adventure.AdventureSpec;
@@ -43,7 +44,9 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code copyRegion} strips the authoring command blocks (air + dropped block
  * entities) and forces the chest's carrier block at the chest cell even without
  * an adventure, and {@code writeZip} embeds {@code adventure.json} as a valid,
- * round-trippable document only when an adventure exists.
+ * round-trippable document only when an adventure exists — plus the metadata
+ * JSON's optional community fields, which round-trip through the import-side
+ * parser ({@link ApaceLibrary#readMetadata}) and stay absent when unset.
  */
 class BuildplateExporterAdventureTest {
 	private static final String AIR = "minecraft:air";
@@ -282,7 +285,7 @@ class BuildplateExporterAdventureTest {
 		AdventureSpec adventure = leverCellarSpec();
 		Path zipPath = tempDir.resolve("plate.buildplate");
 
-		BuildplateExporter.writeZip(tempDir, zipPath, 16, 63, false, null, AdventureJson.write(adventure));
+		BuildplateExporter.writeZip(tempDir, zipPath, 16, 63, false, null, null, AdventureJson.write(adventure));
 
 		try (ZipFile zip = new ZipFile(zipPath.toFile(), StandardCharsets.UTF_8)) {
 			assertNotNull(zip.getEntry(AdventureJson.ZIP_ENTRY), "adventure.json is embedded");
@@ -310,10 +313,67 @@ class BuildplateExporterAdventureTest {
 		prepareRegionDirs(tempDir);
 		Path zipPath = tempDir.resolve("plate.buildplate");
 
-		BuildplateExporter.writeZip(tempDir, zipPath, 16, 63, false, null, null);
+		BuildplateExporter.writeZip(tempDir, zipPath, 16, 63, false, null, null, null);
 
 		try (ZipFile zip = new ZipFile(zipPath.toFile(), StandardCharsets.UTF_8)) {
 			assertNull(zip.getEntry(AdventureJson.ZIP_ENTRY), "no adventure, no entry");
+		}
+	}
+
+	@Test
+	void writeZipEmbedsTheCommunityMetadata(@TempDir Path tempDir) throws IOException {
+		prepareRegionDirs(tempDir);
+		Path zipPath = tempDir.resolve("plate.buildplate");
+		PlateMetadata metadata = new PlateMetadata("The Ruined Shrine",
+				"A short atmospheric adventure in an overgrown shrine.",
+				List.of("adventure", "exploration"), PlateMetadata.Type.ADVENTURE, 120);
+
+		BuildplateExporter.writeZip(tempDir, zipPath, 32, 10, true, metadata, null, null);
+
+		try (ZipFile zip = new ZipFile(zipPath.toFile(), StandardCharsets.UTF_8)) {
+			assertEquals("{\"version\":1,\"size\":32,\"offset\":10,\"night\":true,"
+					+ "\"name\":\"The Ruined Shrine\","
+					+ "\"description\":\"A short atmospheric adventure in an overgrown shrine.\","
+					+ "\"tags\":[\"adventure\",\"exploration\"],"
+					+ "\"type\":\"adventure\",\"price\":120}",
+					new String(zip.getInputStream(zip.getEntry("buildplate_metadata.json")).readAllBytes(),
+							StandardCharsets.UTF_8));
+			// Round-trip through the import-side parser: every field survives.
+			ApaceLibrary.Metadata parsed = ApaceLibrary.readMetadata(zip);
+			assertNotNull(parsed, "the v2 metadata still parses for the import");
+			assertEquals(metadata, parsed.plate(), "the community metadata round-trips");
+		}
+	}
+
+	@Test
+	void writeZipWritesOnlyTheSetCommunityFields(@TempDir Path tempDir) throws IOException {
+		prepareRegionDirs(tempDir);
+		Path zipPath = tempDir.resolve("plate.buildplate");
+
+		BuildplateExporter.writeZip(tempDir, zipPath, 16, 63, false,
+				new PlateMetadata("Named", null, List.of(), null, null), null, null);
+		String json;
+
+		try (ZipFile zip = new ZipFile(zipPath.toFile(), StandardCharsets.UTF_8)) {
+			json = new String(zip.getInputStream(zip.getEntry("buildplate_metadata.json")).readAllBytes(),
+					StandardCharsets.UTF_8);
+		}
+		assertEquals("{\"version\":1,\"size\":16,\"offset\":63,\"night\":false,\"name\":\"Named\"}", json,
+				"unset fields are simply absent, not null");
+	}
+
+	@Test
+	void writeZipWithEmptyCommunityMetadataStaysTheV1Shape(@TempDir Path tempDir) throws IOException {
+		prepareRegionDirs(tempDir);
+		Path zipPath = tempDir.resolve("plate.buildplate");
+
+		BuildplateExporter.writeZip(tempDir, zipPath, 16, 63, false, PlateMetadata.EMPTY, null, null);
+
+		try (ZipFile zip = new ZipFile(zipPath.toFile(), StandardCharsets.UTF_8)) {
+			assertEquals("{\"version\":1,\"size\":16,\"offset\":63,\"night\":false}",
+					new String(zip.getInputStream(zip.getEntry("buildplate_metadata.json")).readAllBytes(),
+							StandardCharsets.UTF_8),
+					"a plate without community metadata exports the plain v1 shape");
 		}
 	}
 }

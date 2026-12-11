@@ -1,6 +1,9 @@
 package io.github.apaceproject.creatormod.util;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import io.github.apaceproject.creatormod.ApaceCreatorModClient;
+import io.github.apaceproject.creatormod.PlateMetadata;
 import io.github.apaceproject.creatormod.adventure.AdventureJson;
 import io.github.apaceproject.creatormod.adventure.AdventureSpec;
 import io.github.apaceproject.creatormod.adventure.RegionNbtRewrite;
@@ -58,7 +61,11 @@ import org.jetbrains.annotations.Nullable;
  *       mod versions) simply drop those unknown entries and read the clean
  *       part, so the two-part layout is fully backward compatible.</li>
  *   <li>A root {@code buildplate_metadata.json}:
- *       {@code {"version":1,"size":<8|16|32>,"offset":<int>,"night":<bool>}}.</li>
+ *       {@code {"version":1,"size":<8|16|32>,"offset":<int>,"night":<bool>}}
+ *       plus the optional community fields ({@code name}, {@code description},
+ *       {@code tags}, {@code type}, {@code price} — see {@link PlateMetadata}),
+ *       each written only when set, so an export without any of them is
+ *       byte-identical to a plain v1 file.</li>
  *   <li>Optionally a root {@code preview.png} — a 512×512 render of the whole
  *       plate written by {@link BuildplatePreview}. The format allows
  *       additional entries (extra data or future improvements); readers must
@@ -118,6 +125,12 @@ public final class BuildplateExporter {
 	 * @param size          plate edge length (8, 16 or 32), from the world's {@link io.github.apaceproject.creatormod.ApaceState}
 	 * @param offset        ground surface Y written into the metadata
 	 * @param night         whether the buildplate plays at night
+	 * @param metadata      the plate's optional community metadata (name,
+	 *                      description, tags, type, price — see
+	 *                      {@link PlateMetadata}) written into the metadata
+	 *                      JSON's optional fields; null exports the plain v1
+	 *                      shape. Read from the world state on the server
+	 *                      thread before this worker call
 	 * @param previewFile   a finished {@code preview.png} to embed at the ZIP
 	 *                      root (see {@link BuildplatePreview}); null or an
 	 *                      unreadable path simply exports without a preview
@@ -135,8 +148,8 @@ public final class BuildplateExporter {
 	 *                      block ever travels inside an exported buildplate
 	 */
 	public static Result export(MinecraftServer server, int size, int offset, boolean night,
-			@Nullable Path previewFile, @Nullable BlockPos marker, @Nullable AdventureSpec adventure,
-			List<BlockPos> commandBlocks) throws IOException {
+			@Nullable PlateMetadata metadata, @Nullable Path previewFile, @Nullable BlockPos marker,
+			@Nullable AdventureSpec adventure, List<BlockPos> commandBlocks) throws IOException {
 		Path worldRoot = server.getSavePath(WorldSavePath.ROOT).toAbsolutePath().normalize();
 		String worldName = sanitizeFileName(worldRoot.getFileName().toString());
 
@@ -184,7 +197,7 @@ public final class BuildplateExporter {
 				copyRegion(worldRoot.resolve("entities"), authoringEntitiesDir, regionX, regionZ, entry.getValue(),
 						false, unsupportedBlocks, supported, null, false, null, List.of());
 			}
-			writeZip(tempDir, zipPath, size, offset, night, previewFile, adventureJson);
+			writeZip(tempDir, zipPath, size, offset, night, metadata, previewFile, adventureJson);
 		} finally {
 			deleteRecursively(tempDir);
 		}
@@ -201,6 +214,11 @@ public final class BuildplateExporter {
 			ApaceCreatorModClient.LOGGER.info(
 					"Removed NoAI from {} exported mob(s) — exported mobs always keep clean AI for Minecraft Earth",
 					noAiStripped);
+		}
+		if (metadata != null && !metadata.isPublishable()) {
+			ApaceCreatorModClient.LOGGER.info(
+					"Exported without full community metadata — missing: {} (local use stays fine)",
+					String.join(", ", metadata.missingPublicationFields()));
 		}
 		ApaceCreatorModClient.LOGGER.info("Exported buildplate {} (size {}, offset {}, night {})",
 				zipPath, size, offset, night);
@@ -558,12 +576,13 @@ public final class BuildplateExporter {
 	 * Packs the prepared region files — both parts: the clean playable plate
 	 * ({@code region/}, {@code entities/}) and the authoring copy
 	 * ({@code authoring/region/}, {@code authoring/entities/}) — plus the
-	 * metadata JSON, the optional adventure JSON and the optional preview into
-	 * the final ZIP.
+	 * metadata JSON (v1 core and the optional community fields), the optional
+	 * adventure JSON and the optional preview into the final ZIP.
 	 */
-	// Package-private so the adventure.json embedding can be tested against real ZIPs.
+	// Package-private so the metadata embedding can be tested against real ZIPs.
 	static void writeZip(Path tempDir, Path zipPath, int size, int offset, boolean night,
-			@Nullable Path previewFile, @Nullable String adventureJson) throws IOException {
+			@Nullable PlateMetadata metadata, @Nullable Path previewFile, @Nullable String adventureJson)
+			throws IOException {
 		Path regionDir = tempDir.resolve("region");
 		Path entitiesDir = tempDir.resolve("entities");
 		Path authoringRegionDir = tempDir.resolve("authoring").resolve("region");
@@ -580,7 +599,7 @@ public final class BuildplateExporter {
 				}
 			}
 			zip.putNextEntry(new ZipEntry("buildplate_metadata.json"));
-			zip.write(metadataJson(size, offset, night).getBytes(StandardCharsets.UTF_8));
+			zip.write(metadataJson(size, offset, night, metadata).getBytes(StandardCharsets.UTF_8));
 			zip.closeEntry();
 			if (adventureJson != null) {
 				zip.putNextEntry(new ZipEntry(AdventureJson.ZIP_ENTRY));
@@ -608,9 +627,41 @@ public final class BuildplateExporter {
 		zip.closeEntry();
 	}
 
-	/** Compact, key order as consumed by the Apace server: version, size, offset, night. */
-	private static String metadataJson(int size, int offset, boolean night) {
-		return "{\"version\":1,\"size\":" + size + ",\"offset\":" + offset + ",\"night\":" + night + "}";
+	/**
+	 * Compact, key order as consumed by the Apace server: version, size,
+	 * offset, night — then the optional community fields (name, description,
+	 * tags, type, price), each written only when set, so an export without
+	 * any of them stays a byte-identical v1 file. The version stays {@code 1}:
+	 * the community fields extend the same v1 object, and unknown or missing
+	 * JSON properties never break importers (the panel's v1 parser ignores
+	 * them).
+	 */
+	static String metadataJson(int size, int offset, boolean night, @Nullable PlateMetadata metadata) {
+		JsonObject root = new JsonObject();
+		root.addProperty("version", 1);
+		root.addProperty("size", size);
+		root.addProperty("offset", offset);
+		root.addProperty("night", night);
+		if (metadata != null) {
+			if (metadata.name() != null) {
+				root.addProperty("name", metadata.name());
+			}
+			if (metadata.description() != null) {
+				root.addProperty("description", metadata.description());
+			}
+			if (!metadata.tags().isEmpty()) {
+				JsonArray tags = new JsonArray();
+				metadata.tags().forEach(tags::add);
+				root.add("tags", tags);
+			}
+			if (metadata.type() != null) {
+				root.addProperty("type", metadata.type().id());
+			}
+			if (metadata.price() != null) {
+				root.addProperty("price", metadata.price());
+			}
+		}
+		return root.toString();
 	}
 
 	public static String targetFileName(String worldName, int size) {

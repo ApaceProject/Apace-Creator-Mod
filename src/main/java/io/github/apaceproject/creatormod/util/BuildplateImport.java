@@ -1,6 +1,7 @@
 package io.github.apaceproject.creatormod.util;
 
 import io.github.apaceproject.creatormod.ApaceCreatorModClient;
+import io.github.apaceproject.creatormod.PlateMetadataState;
 import io.github.apaceproject.creatormod.adventure.AdventureJson;
 import io.github.apaceproject.creatormod.adventure.AdventureSpec;
 import io.github.apaceproject.creatormod.adventure.AdventureState;
@@ -70,6 +71,11 @@ import org.jetbrains.annotations.Nullable;
  * is read and stored in the new world's {@link AdventureState} — its rules are
  * the fallback when playtesting an imported plate with
  * {@code /adventure start}, and a re-export embeds it again.
+ *
+ * <p>The metadata's optional community fields (name, description, tags, type,
+ * price) are stored in the new world's {@link PlateMetadataState} the same
+ * way, so a re-export carries them again; plain v1 files without them import
+ * exactly as before.
  *
  * <p>Region entries come in two halves: the clean playable plate
  * ({@code region/}, {@code entities/}) and the authoring copy the mod's own
@@ -203,6 +209,16 @@ public final class BuildplateImport {
 						AdventureJson.ZIP_ENTRY, e.getMessage());
 				adventure = null;
 			}
+		}
+
+		// The file's optional community metadata (name, description, tags, type,
+		// price) is stored the same way — a re-export carries it again. A file
+		// without any of it (plain v1) stores nothing; the fields were already
+		// tolerated by the lenient metadata parse above.
+		if (!metadata.plate().isEmpty()) {
+			PlateMetadataState.get(world).setImported(metadata.plate());
+			ApaceCreatorModClient.LOGGER.info("Stored the imported plate's community metadata ({} tag(s))",
+					metadata.plate().tags().size());
 		}
 
 		long millis = System.currentTimeMillis() - startedAt;
