@@ -12,12 +12,14 @@ class AdventureCommandTest {
 	@Test
 	void helpListsEverySubcommand() {
 		String help = AdventureCommand.help().getString();
-		for (String subcommand : new String[]{"start", "stop", "status", "check"}) {
+		for (String subcommand : new String[]{"start", "stop", "status", "check", "wand", "trigger"}) {
 			assertTrue(help.contains("/adventure " + subcommand),
 					"the help lists /adventure " + subcommand + ": " + help);
 		}
 		assertTrue(help.contains("/adventure set name|author|rarity|chest"),
 				"the help lists the /adventure set family: " + help);
+		assertTrue(help.contains("/adventure set loot"),
+				"the help lists the loot table commands: " + help);
 	}
 
 	@Test

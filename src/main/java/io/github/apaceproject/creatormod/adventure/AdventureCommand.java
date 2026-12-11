@@ -1,10 +1,14 @@
 package io.github.apaceproject.creatormod.adventure;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.util.List;
+import java.util.function.Supplier;
 import net.minecraft.block.ChestBlock;
+import net.minecraft.registry.Registries;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -12,6 +16,7 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.MutableText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
@@ -35,6 +40,10 @@ import org.jetbrains.annotations.Nullable;
  * /adventure set author <text>
  * /adventure set rarity <common|uncommon|rare|epic>
  * /adventure set chest          (while looking at the placed chest)
+ * /adventure set loot <item> <chance> constant <count>
+ * /adventure set loot <item> <chance> random <floor> <ceiling>
+ * /adventure set loot clear
+ * /adventure trigger when ... then ...   (command-block authoring text)
  * /adventure check
  * /adventure wand
  * </pre>
@@ -78,12 +87,95 @@ public final class AdventureCommand {
 												() -> AdventureState.get(world(ctx.getSource())).setRarity(
 														StringArgumentType.getString(ctx, "rarity")),
 												"Adventure rarity set."))))
-						.then(CommandManager.literal("chest").executes(ctx -> setChest(ctx.getSource())))));
+						.then(CommandManager.literal("chest").executes(ctx -> setChest(ctx.getSource())))
+						.then(CommandManager.literal("loot")
+								.then(CommandManager.literal("clear")
+										.executes(ctx -> clearLoot(ctx.getSource())))
+								.then(CommandManager.argument("item", StringArgumentType.word())
+										.then(CommandManager.argument("chance", IntegerArgumentType.integer(1, 100))
+												.then(CommandManager.literal("constant")
+														.then(CommandManager.argument("count", IntegerArgumentType.integer(1, 64))
+																.executes(ctx -> addLoot(ctx.getSource(), () -> LootEntry.constant(
+																		itemArg(ctx),
+																		IntegerArgumentType.getInteger(ctx, "chance"),
+																		IntegerArgumentType.getInteger(ctx, "count"))))))
+												.then(CommandManager.literal("random")
+														.then(CommandManager.argument("floor", IntegerArgumentType.integer(1, 64))
+																.then(CommandManager.argument("ceiling", IntegerArgumentType.integer(1, 64))
+																		.executes(ctx -> addLoot(ctx.getSource(), () -> LootEntry.random(
+																				itemArg(ctx),
+																				IntegerArgumentType.getInteger(ctx, "chance"),
+																				IntegerArgumentType.getInteger(ctx, "floor"),
+																				IntegerArgumentType.getInteger(ctx, "ceiling")))))))))))
+				.then(CommandManager.literal("trigger")
+						.then(CommandManager.argument("rule", StringArgumentType.greedyString())
+								.executes(ctx -> triggerText(ctx.getSource(),
+										StringArgumentType.getString(ctx, "rule"))))));
 	}
 
 	@FunctionalInterface
 	private interface Mutator {
 		void run();
+	}
+
+	/**
+	 * {@code /adventure set loot <item> <chance> constant|random ...}: adds
+	 * one entry to the chest's loot table (built lazily so the validation
+	 * errors — unknown item, bad chance or counts — reply as clean command
+	 * errors). An empty table, or a chest whose every roll missed, falls back
+	 * to the rarity default table.
+	 */
+	private static int addLoot(ServerCommandSource source, Supplier<LootEntry> entry) {
+		LootEntry lootEntry;
+		try {
+			lootEntry = entry.get();
+		} catch (IllegalArgumentException e) {
+			source.sendError(Text.literal("Adventure error: " + e.getMessage()));
+			return 0;
+		}
+		AdventureState.get(world(source)).addLoot(lootEntry);
+		int total = AdventureState.get(world(source)).loot().size();
+		source.sendFeedback(() -> Text.literal("Loot entry added: " + lootEntry.describe() + " (" + total
+				+ " total; no entries or a fully missed table falls back to the rarity defaults).")
+				.formatted(Formatting.GREEN), false);
+		return 1;
+	}
+
+	/** {@code /adventure set loot clear}: back to the rarity default table. */
+	private static int clearLoot(ServerCommandSource source) {
+		AdventureState.get(world(source)).clearLoot();
+		return reply(source, "Loot table cleared — the chest uses the rarity defaults again.");
+	}
+
+	/** The {@code item} argument, validated against the item registry. */
+	private static String itemArg(CommandContext<ServerCommandSource> ctx) {
+		String item = StringArgumentType.getString(ctx, "item");
+		Identifier id = Identifier.tryParse(item);
+		if (id == null || !Registries.ITEM.containsId(id)) {
+			throw new IllegalArgumentException("'" + item + "' is not a known item id (e.g. minecraft:apple)");
+		}
+		return id.toString();
+	}
+
+	/**
+	 * {@code /adventure trigger <rule>}: the trigger lines authored in command
+	 * blocks, as a real (greedy-string) subcommand — so the command block UI
+	 * colors them green instead of the misleading "unknown command" red.
+	 * Executing one stores nothing: the lines are authoring text, scanned by
+	 * {@code /adventure start}; powering the block replies the validation
+	 * verdict (the same parser the authoring scan uses).
+	 */
+	private static int triggerText(ServerCommandSource source, String rule) {
+		try {
+			AdventureDsl.parse("adventure trigger " + rule);
+		} catch (IllegalArgumentException e) {
+			source.sendError(Text.literal("Trigger error: " + e.getMessage()));
+			return 0;
+		}
+		source.sendFeedback(() -> Text.literal(
+				"Trigger text valid — it arms with /adventure start.")
+				.formatted(Formatting.GREEN), false);
+		return 1;
 	}
 
 	/**
@@ -162,7 +254,13 @@ public final class AdventureCommand {
 		text.append(helpLine("  /adventure status",
 				"Playtest progress (which rules fired) or the authored summary."));
 		text.append(helpLine("  /adventure set name|author|rarity|chest",
-				"Adventure metadata — rarity drives the chest loot."));
+				"Adventure metadata — rarity drives the default chest loot."));
+		text.append(helpLine("  /adventure set loot <item> <chance> constant <count>",
+				"Chest loot entry: an exact count, at a percent chance."));
+		text.append(helpLine("  /adventure set loot <item> <chance> random <floor> <ceiling>",
+				"Chest loot entry: a random count in a range."));
+		text.append(helpLine("  /adventure trigger when ... then ...",
+				"Command-block authoring text (arms with /adventure start)."));
 		text.append(helpLine("  /adventure check",
 				"Validate the adventure before exporting: every problem, numbered."));
 		text.append(helpLine("  /adventure wand",
@@ -289,6 +387,13 @@ public final class AdventureCommand {
 			}
 		} catch (IllegalArgumentException e) {
 			text.append("Authoring problem: ").append(e.getMessage());
+		}
+		List<LootEntry> loot = state.loot();
+		if (!loot.isEmpty()) {
+			text.append("\n  Loot table: ");
+			for (int i = 0; i < loot.size(); i++) {
+				text.append(i == 0 ? "" : ", ").append(loot.get(i).describe());
+			}
 		}
 		final String message = text.toString();
 		source.sendFeedback(() -> Text.literal(message).formatted(Formatting.YELLOW), false);
