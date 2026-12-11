@@ -98,9 +98,15 @@ My_Adventure_16.buildplate
 ├── authoring/entities/r.*.mca their NBT, marker and chest untouched;
 │                              for re-import in the creator
 ├── adventure.json             the compiled adventure (optional)
-├── buildplate_metadata.json   size, ground level, night flag
+├── buildplate_metadata.json   size, ground level, night flag, plus the
 └── preview.png                512×512 render (optional)
 ```
+
+`buildplate_metadata.json` also carries the plate's optional **community
+fields** — `name`, `description`, `tags`, `type` (`buildplate`, `adventure`
+or `both`) and a suggested `price` in rubies — authored with the
+`/buildplate` commands and written only when set, so files without them stay
+plain v1 and every reader keeps ignoring unknown or missing properties.
 
 Importing a `.buildplate` in the creator (**New singleplayer world… →
 Load Buildplate…**) prefers the `authoring/` part, so the plate comes back
@@ -130,6 +136,15 @@ All commands run in the buildplate world (singleplayer / LAN).
 | `/adventure trigger when ... then ...` | Command-block authoring text (parses as a valid command; arms with `/adventure start`) |
 | `/adventure check` | Validates the adventure before export — every problem, numbered |
 | `/adventure wand` | Gives the creator wand: right-click a block to copy its position, shift+right-click for an area |
+| `/buildplate` or `/buildplate help` | The community-metadata command list |
+| `/buildplate status` | The plate's community metadata and what is still missing for publication |
+| `/buildplate set name <text>` | Display name (falls back to the file name when unset) |
+| `/buildplate set description <text>` | What the plate is about — required for community publishing |
+| `/buildplate set type <buildplate\|adventure\|both>` | Pure build, playable adventure, or both — required for community publishing |
+| `/buildplate set price <rubies>` | Suggested price in rubies (the panel sets the final price) |
+| `/buildplate clear name\|description\|price` | Remove one value (price off = no suggested price) |
+| `/buildplate tags add\|remove <tag>` | Manage the short lowercase labels — required for community publishing |
+| `/buildplate tags clear` | Remove every label |
 
 ## Playtest chest loot
 

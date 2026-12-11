@@ -21,6 +21,7 @@ The easiest and fastest way to build Minecraft Earth™ buildplates — a client
 
 ## What's new
 
+* **Community metadata** — author the plate's publication metadata with `/buildplate set name|description|type <…>`, `/buildplate set price <rubies>` and `/buildplate tags add|remove|clear` (persisted per plate, listed by `/buildplate status`). The values travel in the exported `buildplate_metadata.json` as optional fields, imported plates carry them back on re-export, and the export screen warns — naming exactly what is missing — while description, tags or type are unset that community publication is not possible yet (exporting for local use stays allowed).
 * **Custom chest loot** — `/adventure set loot <item> <chance> constant <count>` and `... random <floor> <ceiling>` stack per-item chances and counts (say, a 100% apple ×1–5 plus a 10% diamond); an empty table — or one whose every roll missed — still falls back to the rarity defaults, which are richer and more varied now.
 * **Smoother playtests** — `/adventure start` arms two seconds after the command, the playtest runs in flowing time with the plate's barrier blocks out of the way, and `/adventure stop` brings back the authored diorama time exactly; trigger lines in command blocks now parse as valid (green) commands instead of the misleading red.
 * **Adventures end-to-end** — author hidden-chest adventures with the trigger DSL (`adventure trigger when mobs.cleared() then chest.appear()`), playtest them in place (`/adventure start` arms survival mode, awake mobs and the hidden chest; `/adventure stop` restores the authoring world block by block, chest contents included), validate with `/adventure check`, and export everything as `adventure.json` inside the `.buildplate`.
@@ -168,6 +169,18 @@ The condition is strict: **exactly one** barrier block in the whole plate area *
 | `size`    | int  | Plate edge length: `8`, `16` or `32` (adventure scale) |
 | `offset`  | int  | Y level of the ground surface: `10` for Buildplate worlds |
 | `night`   | bool | Whether the buildplate plays at night                  |
+
+On top of the core fields, the metadata carries the optional **community fields** when the plate has them — each written only when set, so an export without any stays a byte-identical v1 file, and readers ignore unknown or missing properties:
+
+| Field | Type | Meaning |
+|-----------|------|---------|
+| `name` | string | Display name — falls back to the file name when absent |
+| `description` | string | What the plate is about — required for community publishing |
+| `tags` | string[] | Short lowercase labels, e.g. `["parkour","pvp"]` — required for community publishing |
+| `type` | string | `"buildplate"`, `"adventure"` or `"both"` — required for community publishing |
+| `price` | int | Suggested price in rubies; absent when unset (the panel sets the final price) |
+
+Author them with `/buildplate set name|description|type <…>`, `/buildplate tags add|remove|clear <tag>` and `/buildplate set price <rubies>` (bare `/buildplate` lists every command); `/buildplate status` shows the values and what is still missing for publication. The export screen shows the same warning — community publication waits for description, tags and type, the export itself never does.
 
 ## Building from source
 
