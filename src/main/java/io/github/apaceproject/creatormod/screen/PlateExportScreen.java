@@ -358,7 +358,7 @@ public class PlateExportScreen extends Screen {
 					if (overworld != null) {
 						int topY = BuildplatePreview.scanTopY(overworld, size);
 						session = BuildplatePreview.begin(this.server, playerId, size, offset, topY,
-								renderSetup, previewPath, markerFinal);
+								renderSetup, previewPath, markerFinal, commandBlocksFinal);
 					}
 				} catch (Throwable t) {
 					ApaceCreatorModClient.LOGGER.warn(

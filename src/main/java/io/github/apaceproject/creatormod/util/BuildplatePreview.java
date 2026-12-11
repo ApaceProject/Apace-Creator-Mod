@@ -6,7 +6,9 @@ import io.github.apaceproject.creatormod.mixin.GameRendererAccessor;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -57,9 +59,12 @@ import org.jetbrains.annotations.Nullable;
  *   ({@code GameRenderer#setRenderHand}), the HUD
  *   ({@code GameOptions#hudHidden}), the block outline and the client-side
  *   gravity of the host player (mid-air camera must not drift), temporarily
- *   replaces the corner barrier marker block with air in the <em>client</em>
- *   world (see {@link #hideClientChrome} for why the server world is not
- *   touched), then grabs the framebuffer with
+ *   replaces the corner barrier marker block and every command block
+ *   inside the plate with air in the <em>client</em> world (see
+ *   {@link #hideClientChrome} for why the server world is not touched —
+ *   command blocks are authoring scaffolding that never travels inside
+ *   the exported clean plate, so the preview must not show them either),
+ *   then grabs the framebuffer with
  *   {@link ScreenshotRecorder#takeScreenshot}.</li>
  *   <li><b>Worker thread</b>: projects the 8 corners of the plate bounding box
  *   world → screen (the frame's own projection matrix from
@@ -146,6 +151,13 @@ public final class BuildplatePreview {
 		 * it is safe to hand across threads.
 		 */
 		private final @Nullable BlockPos marker;
+		/**
+		 * Command block positions inside the plate (see
+		 * {@code AdventureAuthoring#findCommandBlocks}) — exactly the blocks the
+		 * exporter strips from the clean plate. Immutable, handed from the
+		 * server thread to the render thread.
+		 */
+		private final List<BlockPos> commandBlocks;
 		private final CountDownLatch latch = new CountDownLatch(1);
 		private final AtomicBoolean chromeRestored = new AtomicBoolean(false);
 		private final AtomicBoolean worldRestored = new AtomicBoolean(false);
@@ -156,18 +168,27 @@ public final class BuildplatePreview {
 		private boolean prevRenderHand;
 		private boolean prevBlockOutline;
 		private boolean prevNoGravity;
-		/** Whether the marker block was replaced with air in the client world; see {@link #hideClientChrome}. */
-		private boolean markerHidden;
-		/** The client-side block state to put back at {@link #marker}. */
-		private BlockState markerRestoreState;
+		/**
+		 * Blocks replaced with air in the client world for the capture (the
+		 * corner barrier marker plus every command block inside the plate),
+		 * each with the state to put back; see {@link #hideClientChrome}.
+		 * Copy-on-write so the rare cross-thread abort path can safely
+		 * snapshot it.
+		 */
+		private final List<HiddenBlock> hiddenBlocks = new CopyOnWriteArrayList<>();
 		private int warmupFrames;
 
 		// Written by the render thread / server task, read by the export worker.
 		private volatile boolean grabAttempted;
 		private volatile boolean previewWritten;
 
+		/** A client-side temporary block replacement: position + the state to restore afterwards. */
+		private record HiddenBlock(BlockPos pos, BlockState restore) {
+		}
+
 		Session(MinecraftServer server, UUID playerId, Path outputFile, SavedState saved, double cameraX,
-				double cameraY, double cameraZ, int size, int offset, int topY, @Nullable BlockPos marker) {
+				double cameraY, double cameraZ, int size, int offset, int topY, @Nullable BlockPos marker,
+				List<BlockPos> commandBlocks) {
 			this.server = server;
 			this.playerId = playerId;
 			this.outputFile = outputFile;
@@ -179,6 +200,7 @@ public final class BuildplatePreview {
 			this.offset = offset;
 			this.topY = topY;
 			this.marker = marker;
+			this.commandBlocks = List.copyOf(commandBlocks);
 		}
 
 		/** Whether the preview PNG exists and was written completely. */
@@ -202,9 +224,13 @@ public final class BuildplatePreview {
 	 *               marker is placed — with a marker the camera rotates so the
 	 *               corner carrying the barrier is nearest to the camera
 	 *               (otherwise the default 45° corner view stays)
+	 * @param commandBlocks command block positions inside the plate — exactly
+	 *               the blocks the exporter strips from the clean plate; they
+	 *               are hidden from the preview render (client world only)
 	 */
 	public static @Nullable Session begin(MinecraftServer server, UUID playerId, int size, int offset,
-			int topY, RenderSetup setup, Path outputFile, @Nullable BlockPos marker) {
+			int topY, RenderSetup setup, Path outputFile, @Nullable BlockPos marker,
+			List<BlockPos> commandBlocks) {
 		ServerWorld world = server.getWorld(World.OVERWORLD);
 		ServerPlayerEntity player = playerId == null ? null : server.getPlayerManager().getPlayer(playerId);
 		if (world == null || player == null) {
@@ -240,7 +266,7 @@ public final class BuildplatePreview {
 		border.setSize(Math.max(4.0D * border.getSize(), 1000000.0D));
 
 		Session s = new Session(server, playerId, outputFile, saved, camera[0], camera[1], camera[2],
-				size, offset, topY, marker);
+				size, offset, topY, marker, commandBlocks);
 		session = s;
 		return s;
 	}
@@ -285,17 +311,18 @@ public final class BuildplatePreview {
 			if (client.player != null) {
 				client.player.setNoGravity(s.prevNoGravity);
 			}
-			if (s.markerHidden) {
-				// The marker block replacement must go through the render
-				// thread (it touches client world data and the renderer), so
-				// unlike the plain chrome fields it is scheduled, not written.
-				final BlockPos marker = s.marker;
-				final BlockState restore = s.markerRestoreState;
-				s.markerHidden = false;
-				s.markerRestoreState = null;
+			if (!s.hiddenBlocks.isEmpty()) {
+				// The block replacements must go through the render
+				// thread (they touch client world data and the renderer), so
+				// unlike the plain chrome fields they are scheduled, not written.
+				final List<Session.HiddenBlock> toRestore = List.copyOf(s.hiddenBlocks);
+				s.hiddenBlocks.clear();
 				client.execute(() -> {
 					if (client.world != null) {
-						client.world.setBlockState(marker, restore, Block.NOTIFY_ALL | Block.FORCE_STATE);
+						for (Session.HiddenBlock hidden : toRestore) {
+							client.world.setBlockState(hidden.pos(), hidden.restore(),
+								Block.NOTIFY_ALL | Block.FORCE_STATE);
+						}
 					}
 				});
 			}
@@ -377,20 +404,27 @@ public final class BuildplatePreview {
 
 	/**
 	 * Hides the pieces of client chrome that would end up inside the grabbed
-	 * frame, and replaces the corner barrier marker block with air in the
-	 * client world so it cannot appear in preview.png.
+	 * frame, and replaces the corner barrier marker block and every command
+	 * block inside the plate with air in the client world so none of them
+	 * appear in preview.png.
 	 *
-	 * <p>The replacement is deliberately <em>client-side only</em>. The export
+	 * <p>The replacements are deliberately <em>client-side only</em>. The export
 	 * screen pauses the integrated server ({@code Screen#shouldPause} defaults
 	 * to true), and a paused {@code IntegratedServer#tick} returns before
 	 * {@code MinecraftServer#tick} — server block updates queue up in
 	 * {@code ChunkHolder} and only flush to the client on world ticks. A
 	 * server-side {@code setBlockState} would therefore not reach the renderer
 	 * before the grab (and would needlessly edit the player's real world); the
-	 * client world is what renders, so that is the one patched here. The
-	 * exported ZIP excludes the marker separately, at the region-NBT level
-	 * (see {@code BuildplateExporter}); the server world keeps the barrier
-	 * untouched, so nothing has to be restored there.
+	 * client world is what renders, so that is the one patched here.
+	 *
+	 * <p>Why hide command blocks: they are authoring scaffolding that never
+	 * travels inside the exported clean plate (the exporter rewrites them
+	 * to air, see {@code BuildplateExporter}) — the preview shows exactly
+	 * the plate a player gets on import, so the blocks the player will
+	 * never see must not sit on the thumbnail either. The hidden states are
+	 * restored right after the grab, and the exported ZIP keeps its own copy
+	 * of them in the authoring part. The server world (and its command block
+	 * NBT) is never touched, so nothing has to be restored there.
 	 */
 	private static void hideClientChrome(MinecraftClient client, Session s) {
 		s.prevHudHidden = client.options.hudHidden;
@@ -406,20 +440,35 @@ public final class BuildplatePreview {
 			// physics would pull the player (the camera) down during warmup.
 			client.player.setNoGravity(true);
 		}
-		if (s.marker != null && client.world != null) {
-			BlockState markerState = client.world.getBlockState(s.marker);
-			if (markerState.isOf(Blocks.BARRIER)) {
-				// Flags 19 = NOTIFY_ALL | FORCE_STATE, exactly what vanilla's
-				// own client block-update path (BlockUpdateS2CPacket#apply)
-				// uses; it re-renders the block immediately, well within the
-				// warmup frames.
-				client.world.setBlockState(s.marker, Blocks.AIR.getDefaultState(),
+		if (client.world != null) {
+			if (s.marker != null) {
+				BlockState markerState = client.world.getBlockState(s.marker);
+				if (markerState.isOf(Blocks.BARRIER)) {
+					// Flags 19 = NOTIFY_ALL | FORCE_STATE, exactly what vanilla's
+					// own client block-update path (BlockUpdateS2CPacket#apply)
+					// uses; it re-renders the block immediately, well within the
+					// warmup frames.
+					client.world.setBlockState(s.marker, Blocks.AIR.getDefaultState(),
 						Block.NOTIFY_ALL | Block.FORCE_STATE);
-				s.markerRestoreState = markerState;
-				s.markerHidden = true;
+					s.hiddenBlocks.add(new Session.HiddenBlock(s.marker, markerState));
+				}
+			}
+			for (BlockPos pos : s.commandBlocks) {
+				BlockState state = client.world.getBlockState(pos);
+				if (isCommandBlock(state)) {
+					client.world.setBlockState(pos, Blocks.AIR.getDefaultState(),
+						Block.NOTIFY_ALL | Block.FORCE_STATE);
+					s.hiddenBlocks.add(new Session.HiddenBlock(pos.toImmutable(), state));
+				}
 			}
 		}
 		s.hideApplied = true;
+	}
+
+	/** The three command block variants, mirroring {@code AdventureAuthoring#findCommandBlocks}. */
+	private static boolean isCommandBlock(BlockState state) {
+		return state.isOf(Blocks.COMMAND_BLOCK) || state.isOf(Blocks.CHAIN_COMMAND_BLOCK)
+			|| state.isOf(Blocks.REPEATING_COMMAND_BLOCK);
 	}
 
 	/** Restores the client chrome (idempotent via {@code chromeRestored}). */
@@ -433,13 +482,14 @@ public final class BuildplatePreview {
 		if (client.player != null) {
 			client.player.setNoGravity(s.prevNoGravity);
 		}
-		if (s.markerHidden) {
-			BlockState restore = s.markerRestoreState;
-			s.markerHidden = false;
-			s.markerRestoreState = null;
-			if (restore != null && client.world != null) {
-				client.world.setBlockState(s.marker, restore, Block.NOTIFY_ALL | Block.FORCE_STATE);
+		if (!s.hiddenBlocks.isEmpty()) {
+			for (Session.HiddenBlock hidden : s.hiddenBlocks) {
+				if (client.world != null) {
+					client.world.setBlockState(hidden.pos(), hidden.restore(),
+						Block.NOTIFY_ALL | Block.FORCE_STATE);
+				}
 			}
+			s.hiddenBlocks.clear();
 		}
 	}
 
