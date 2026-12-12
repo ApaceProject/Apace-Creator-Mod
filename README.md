@@ -30,14 +30,6 @@ The easiest and fastest way to build Minecraft Earth™ buildplates — a client
 * **Honest chest checks** — `/adventure check` notes when the marked chest holds items: adventure rewards are rolled from the rarity, not the chest contents (the buildplate format carries no inventory).
 * **Panel import, passively** — on the Apace panel's `dev` branch, `.buildplate` import starts nothing on its own: the file is accepted, stored as the clean plate, and applied when the server next starts.
 
-## Disclaimer
-
-**Apace Creator Mod** is an independent, community-driven project and is **not affiliated with, authorized, maintained, endorsed, or sponsored** by Microsoft Corporation or Mojang Studios.
-
-* *Minecraft Earth™* and *Minecraft* are trademarks of Microsoft Corporation. All trademarks and registered trademarks are the property of their respective owners.
-* No game assets or proprietary binaries are distributed here — the mod runs on top of your own legally obtained copy of Minecraft Java Edition.
-* This software is provided "as-is" without any warranty of any kind, express or implied. In no event shall the authors be held liable for any claim, damages, or other liability.
-
 ## What it does
 
 * **Buildplate world type** — the world creation screen opens with the **Buildplate** world type preselected. A **Plate Size** button on the **Game** tab (right under **Allow Cheats**) picks the plate: 8×8 Small, 16×16 Medium or 32×32 Adventure. Creating the world builds exactly that plate — a bedrock floor, dirt and stone, grass on top, centered on (0, 0), with a world border exactly on the plate bounds, spawn on the plate, a clear morning sky and a one-line chat hint on how to export. The rest of the world is a true void — there is no hidden ground or bottom bedrock layer anywhere — so stepping or falling off the plate edge drops you into the void; you respawn on the plate, since the spawn point always sits on the plate surface.
@@ -55,6 +47,8 @@ The easiest and fastest way to build Minecraft Earth™ buildplates — a client
 * **Java 17**
 * An [Apace](https://github.com/ApaceProject/Apace) server panel to import and play your buildplates
 
+Suggested, not required: [WorldEdit](#recommended-worldedit--shaders) for building big plates fast, and a shader pack — the automatic export thumbnail is rendered with your installed shaders, so the plate's picture comes out looking far better with them on.
+
 ## Getting the mod
 
 No releases are published — builds are produced by GitHub Actions on every commit:
@@ -67,7 +61,7 @@ No releases are published — builds are produced by GitHub Actions on every com
 ## How to use
 
 1. **Create** — on the title screen (or in-game) open **Apace Buildplate** → **New singleplayer world…**. On the world creation screen the **Buildplate** world type is preselected; on the **Game** tab, under **Allow Cheats**, pick a **Plate Size** (8×8 Small, 16×16 Medium, 32×32 Adventure) or press **Load Buildplate…** to import an existing buildplate instead, and click **Create New World**. The mod lays out the plate (or places the imported buildplate), sets the border, spawn, time and weather automatically, and greets you with one chat message.
-2. **Build** — treat it like any singleplayer world. Everything placed inside the border ends up in the buildplate.
+2. **Build** — treat it like any singleplayer world. Everything placed inside the border ends up in the buildplate. [WorldEdit and shaders](#recommended-worldedit--shaders) are suggested companions for this step.
 3. **Export** — open the game menu (Esc), choose **Apace Buildplate → Export Buildplate (.buildplate)**. Check the summary and the adventure status line, adjust the ground level (Y) or the night flag if needed, and hit **Export Buildplate**. The mod writes an Apace buildplate file named `<name>.buildplate` (see [Buildplate format](#buildplate-format)) into the dedicated exports folder `.minecraft/Apace-Creator/Exports/` and shows its file name — the buildplate library's **Open folder** button reveals the library folder next to it.
 4. **Import** — in the Apace panel, go to **Admin → Import Buildplate** and upload the `.buildplate` file. It becomes a template players can pick.
 5. **Play in AR** — grab the buildplate in the Apace app and place it in the real world.
@@ -104,9 +98,17 @@ The library folder `.minecraft/Apace-Creator/Buildplates/` collects your buildpl
 * Picking a plate on the world creation screen imports it into the new world on first launch — blocks, chests with their contents, block entities, mobs and other entities are placed inside the plate bounds.
 * Imported buildplates should come from the same Minecraft version (1.20.4).
 
-## Recommended: WorldEdit
+## Recommended: WorldEdit & shaders
+
+Two suggested companions — neither required — make plate building faster and the results better looking:
+
+### WorldEdit
 
 For larger builds the [WorldEdit](https://enginehub.org/worldedit) mod (Fabric 1.20.4 build) is a great companion inside a Buildplate world: copy, paste, undo and import schematics on your plate, then export it as usual. The plate world is an ordinary singleplayer world, so WorldEdit works without any special setup. WorldEdit blocks are subject to the same Minecraft Earth supported-blocks check at export time.
+
+### Shaders
+
+Every export writes an automatic 512×512 thumbnail of the whole plate (`preview.png`) — the picture the buildplate library, the export screen and the community catalog all show. The thumbnail is rendered from the world with your **installed shaders active**, so with a shader pack on it comes out looking far better than the vanilla render. Install your favorite shader pack before exporting and the nicer thumbnail rides along in the file.
 
 ## Buildplate format
 
@@ -147,7 +149,7 @@ Key rules of the format:
 
 Every export lands in the dedicated exports folder `.minecraft/Apace-Creator/Exports/` (created on demand), a sibling of the buildplate library folder — the library screen's **Open folder** button reveals the library folder.
 
-`preview.png` is a 512×512 render of the whole plate, written at export time from a dedicated camera pass (corner view, 30° downward tilt, daytime, the entire plate framed) — not a screenshot of the player's screen. It is optional: consumers that only understand the base format (like the Apace panel importer) drop unknown entries, and older exports without a preview stay fully valid. The mod's own library and export screens display it as a thumbnail.
+`preview.png` is a 512×512 render of the whole plate, written at export time from a dedicated camera pass (corner view, 30° downward tilt, daytime, the entire plate framed) — not a screenshot of the player's screen. It is rendered with whatever shaders are active, so a shader pack makes it look its best. It is optional: consumers that only understand the base format (like the Apace panel importer) drop unknown entries, and older exports without a preview stay fully valid. The mod's own library and export screens display it as a thumbnail.
 
 ### Corner marker: choosing the preview angle
 
@@ -198,10 +200,20 @@ The built jar lands in `build/libs/`.
 
 The mod is developed alongside [Apace](https://github.com/ApaceProject/Apace), whose server panel imports the exported buildplates — see the [project site](https://apaceproject.github.io/). Bug reports and pull requests are welcome.
 
+## Community
+
+Questions, setup help, and development news — join the Discord: **https://discord.gg/5K8HJukMSX**
+
+Built something yourself? Community buildplates — curated, each with its own code and its author's profile — are browsable on the project site: **https://apaceproject.github.io/community.html**
+
 ## License
 
 Released under the [MIT License](./LICENSE).
 
-## Community
+## Disclaimer
 
-Questions, setup help, and development news — join the Discord: **https://discord.gg/5K8HJukMSX**
+**Apace Creator Mod** is an independent, community-driven project and is **not affiliated with, authorized, maintained, endorsed, or sponsored** by Microsoft Corporation or Mojang Studios.
+
+* *Minecraft Earth™* and *Minecraft* are trademarks of Microsoft Corporation. All trademarks and registered trademarks are the property of their respective owners.
+* No game assets or proprietary binaries are distributed here — the mod runs on top of your own legally obtained copy of Minecraft Java Edition.
+* This software is provided "as-is" without any warranty of any kind, express or implied. In no event shall the authors be held liable for any claim, damages, or other liability.
