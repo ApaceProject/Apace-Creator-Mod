@@ -153,8 +153,8 @@ The revealed chest rolls its stacks — **custom loot first**: every
 or random count:
 
 ```
-/adventure set loot minecraft:apple 100 random 1 5    — always an apple, 1–5 of them
-/adventure set loot minecraft:diamond 10 constant 1    — 10% for exactly one diamond
+/adventure set loot apple 100 random 1 5    — always an apple, 1–5 of them
+/adventure set loot diamond 10 constant 1    — 10% for exactly one diamond
 /adventure set loot clear                              — back to the rarity defaults
 ```
 
