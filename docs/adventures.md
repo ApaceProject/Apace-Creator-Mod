@@ -85,6 +85,14 @@ authoring world (a playtest hands them back on `/adventure stop`). When
 `/adventure check` sees items inside the marked chest, it appends a yellow
 note saying so — the surprise stays out.
 
+While a playtest is armed, the authoring command blocks are *removed from the
+world* — their rules run from the armed session. That means **you cannot
+export while a playtest runs**: the export would find no command blocks and
+`adventure.json` would ship with empty `rules`. The export screen refuses
+with a yellow status line and a clear error instead — `/adventure stop`
+(brings the blocks back), then export. Closing the world mid-playtest is
+safe too: the blocks are restored before the world saves.
+
 ## The `.buildplate` file
 
 A regular ZIP carrying the plate twice:
@@ -123,7 +131,7 @@ All commands run in the buildplate world (singleplayer / LAN).
 | Command | What it does |
 | --- | --- |
 | `/adventure` or `/adventure help` | The command list |
-| `/adventure start` | Arms a playtest two seconds after the command: survival mode, mobs awake, chest hidden, command blocks compiled in, barriers gone, time flowing |
+| `/adventure start` | Arms a playtest two seconds after the command (the reply says how many rules armed): survival mode, mobs awake, chest hidden, command blocks compiled in, barriers gone, time flowing |
 | `/adventure stop` | Ends the playtest and restores the authoring world exactly (blocks and chest contents back, authored mobs respawn at their spots, rule-spawned mobs vanish, the authored diorama time back) |
 | `/adventure status` | Playtest progress (which rules fired) or the authored adventure summary |
 | `/adventure set name <text>` | Display name |

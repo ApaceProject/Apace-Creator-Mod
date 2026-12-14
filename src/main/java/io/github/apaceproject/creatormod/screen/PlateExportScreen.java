@@ -6,6 +6,7 @@ import io.github.apaceproject.creatormod.PlateMetadata;
 import io.github.apaceproject.creatormod.PlateMetadataState;
 import io.github.apaceproject.creatormod.adventure.AdventureAuthoring;
 import io.github.apaceproject.creatormod.adventure.AdventureCheck;
+import io.github.apaceproject.creatormod.adventure.AdventureRuntime;
 import io.github.apaceproject.creatormod.adventure.AdventureSpec;
 import io.github.apaceproject.creatormod.util.ApaceLibrary;
 import io.github.apaceproject.creatormod.util.BuildplateExporter;
@@ -66,6 +67,9 @@ public class PlateExportScreen extends Screen {
 	private static final Text SUCCESS_HEADING = Text.literal("Buildplate exported.");
 	/** One line summarizing the adventure that went into the ZIP. */
 	private static final Text ADVENTURE_NONE_TEXT = Text.literal("No adventure embedded.");
+	/** While a playtest runs the command blocks are hidden from the world — the export refuses. */
+	private static final Text PLAYTEST_ACTIVE_TEXT = Text.literal(
+			"Adventure playtest running — /adventure stop before exporting (the command blocks are hidden while it runs)");
 	/** Shown (green) when description, tags and type are all set for publishing. */
 	private static final Text PUBLISH_READY_TEXT = Text.literal("Ready to publish.");
 
@@ -117,6 +121,14 @@ public class PlateExportScreen extends Screen {
 	 */
 	@Nullable
 	private AdventureCheck.Precheck adventurePrecheck;
+
+	/**
+	 * Whether an adventure playtest is armed or starting right now (see
+	 * {@link AdventureRuntime#isPlaytestActive}): while it runs the world
+	 * scan sees no command blocks, so the precheck line would lie and the
+	 * export refuses.
+	 */
+	private boolean playtestActive;
 	/**
 	 * The plate's community metadata (description, tags, type, price — the
 	 * {@code /buildplate} values), fetched from the integrated server the
@@ -203,9 +215,11 @@ public class PlateExportScreen extends Screen {
 			ServerWorld overworld = this.server.getWorld(World.OVERWORLD);
 			PlateMetadata metadata = overworld == null ? PlateMetadata.EMPTY
 					: PlateMetadataState.get(overworld).metadata();
+			boolean playtestActive = AdventureRuntime.isPlaytestActive(this.server);
 			this.executor.execute(() -> {
 				this.adventurePrecheck = AdventureCheck.decide(scan.spec(), scan.problems().size());
 				this.plateMetadata = metadata;
+				this.playtestActive = playtestActive;
 			});
 		});
 	}
@@ -287,6 +301,19 @@ public class PlateExportScreen extends Screen {
 
 		this.server.execute(() -> {
 			try {
+				// An armed playtest (or a start that is about to arm) removes
+				// the authoring command blocks from the world — the rules
+				// exist only inside the playtest session. Exporting now would
+				// embed adventure.json without its rules and the authoring
+				// copy without the blocks, so refuse: /adventure stop restores
+				// the authoring world first.
+				if (AdventureRuntime.isPlaytestActive(this.server)) {
+					this.deletePreviewQuietly(previewPath);
+					this.executor.execute(() -> this.onExportFailed(
+							"an adventure playtest is running — /adventure stop first, otherwise the hidden"
+									+ " command blocks' rules cannot be embedded in adventure.json"));
+					return;
+				}
 				// Flush all chunks to disk so the region files are a consistent
 				// snapshot before they are copied.
 				this.server.saveAll(false, true, false);
@@ -458,7 +485,14 @@ public class PlateExportScreen extends Screen {
 		// green when it is complete, gray when the plate ships without one,
 		// yellow with the /adventure check pointer when authoring has
 		// problems. Fetched from the server; empty until it arrives.
-		if (this.adventurePrecheck != null) {
+		if (this.playtestActive) {
+			// The scan cannot see the command blocks while a playtest runs
+			// (the playtest removed them from the world), so the regular
+			// line would misleadingly say "No adventure" — say what is
+			// actually going on instead.
+			context.drawCenteredTextWithShadow(this.textRenderer, PLAYTEST_ACTIVE_TEXT,
+					centerX, this.adventureLineY(), WARNING_COLOR);
+		} else if (this.adventurePrecheck != null) {
 			context.drawCenteredTextWithShadow(this.textRenderer,
 					Text.literal(AdventureCheck.screenStatusLine(this.adventurePrecheck)),
 					centerX, this.adventureLineY(), this.adventureStatusColor());

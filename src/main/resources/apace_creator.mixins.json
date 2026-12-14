@@ -5,6 +5,7 @@
 	"compatibilityLevel": "JAVA_17",
 	"refmap": "apace_creator.refmap.json",
 	"client": [
+		"MinecraftServerMixin",
 		"GameMenuScreenMixin",
 		"TitleScreenMixin",
 		"CreateWorldScreenMixin",

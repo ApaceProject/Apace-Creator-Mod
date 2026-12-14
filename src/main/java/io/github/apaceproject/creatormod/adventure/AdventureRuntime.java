@@ -53,13 +53,14 @@ import org.jetbrains.annotations.Nullable;
  * comes back on {@code /adventure stop}. Nothing of the playtest survives
  * {@code /adventure stop}: every
  * block the playtest changed — mined, placed or rewritten by rules — is
- * restored from a start snapshot, block entities included (the chest keeps
- * its authored contents and never keeps playtest loot), mobs its rules
- * spawned are discarded, and every authored plate mob respawns from its
- * start snapshot — killed ones come back to life and survivors return to
- * their authored spots. Nothing is ever written to the world's saved data
- * (the snapshots are in-memory copies), so an armed playtest can never leak
- * into an exported buildplate.
+ * restores the player positions exactly. Nothing is ever written to the
+ * world's saved data (the snapshots are in-memory copies) — and while a
+ * playtest is armed the export screen refuses to export (see
+ * {@link #isPlaytestActive}), because the hidden command blocks would
+ * otherwise leave adventure.json without its rules. Closing the world while
+ * a playtest is armed restores the authoring world first (see
+ * {@link #onServerClosing}), so the hidden blocks never reach the disk
+ * either.
  */
 public final class AdventureRuntime {
 	/** How many ticks pass between {@code /adventure start} and the arming (~2 s). */
@@ -117,6 +118,45 @@ public final class AdventureRuntime {
 	}
 
 	/**
+	 * Whether a playtest is armed (or a {@code /adventure start} is pending)
+	 * in this server's overworld. The export screen refuses to export while
+	 * this is true: an armed playtest removes the authoring command blocks
+	 * from the world, so an export now would embed an adventure.json without
+	 * its rules — the single most common way to lose rules into a shipped
+	 * plate.
+	 */
+	public static synchronized boolean isPlaytestActive(MinecraftServer server) {
+		ServerWorld world = server.getWorld(World.OVERWORLD);
+		return world != null && (isArmed(world) || (pendingStart != null && pendingStart.world == world));
+	}
+
+	/**
+	 * The server-closing hook (see MinecraftServerMixin): while a playtest is
+	 * armed the command blocks are gone from the live world — without this,
+	 * the world's final save would write that state to the disk and the
+	 * authoring would be lost for good on the next load. Restores the plate
+	 * quietly (the server is closing — no broadcast, no time-of-day rollback
+	 * beyond what {@code stop()} would do) and clears the leftover state so a
+	 * stale world instance can never linger in {@link #ACTIVE}. Never throws:
+	 * a failed restore is logged and the shutdown continues.
+	 */
+	public static synchronized void onServerClosing(MinecraftServer server) {
+		ServerWorld world = server.getWorld(World.OVERWORLD);
+		pendingStart = null;
+		Armed armed = world == null ? null : ACTIVE.remove(world);
+		if (armed == null) {
+			return;
+		}
+		try {
+			restorePlateBlocks(world, armed.plateBlocks);
+			restoreMobs(world, armed);
+		} catch (Throwable t) {
+			ApaceCreatorModClient.LOGGER.warn(
+					"Could not restore the authoring world while closing (playtest was armed)", t);
+		}
+	}
+
+	/**
 	 * Arms a playtest: validates right away (problems reply immediately), then
 	 * arms the session {@link #START_DELAY_TICKS} ticks later — the testers get
 	 * a moment to breathe before survival mode hits.
@@ -150,7 +190,7 @@ public final class AdventureRuntime {
 		}
 
 		pendingStart = new PendingStart(world, built, START_DELAY_TICKS);
-		return "Adventure starting.";
+		return "Adventure starting — " + built.spec().rules().size() + " rule(s).";
 	}
 
 	/** The world-side arming (runs on the server tick once the delay elapsed). */
