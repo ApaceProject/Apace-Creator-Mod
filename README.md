@@ -26,18 +26,16 @@ Suggested, not required: [WorldEdit and shaders](#worldedit--shaders) — WorldE
 
 ## Getting the mod
 
-No releases are published — builds are produced by GitHub Actions on every commit:
+Download the jar from the [Releases page](https://github.com/ApaceProject/Apace-Creator-Mod/releases) — grab the `.jar` from the newest release, drop it into your `mods` folder (`.minecraft/mods`) and launch the game with Fabric Loader.
 
-1. Open the latest successful **build** run in the [Actions tab](https://github.com/ApaceProject/Apace-Creator-Mod/actions/workflows/build.yml).
-2. Download the **Apace-Creator-Mod** artifact from the run page and unzip it.
-3. Drop the jar into your `mods` folder (`.minecraft/mods`) and launch the game with Fabric Loader.
+GitHub Actions builds every commit too (the [build](https://github.com/ApaceProject/Apace-Creator-Mod/actions/workflows/build.yml) workflow uploads the jar as an artifact), but the Releases page always carries the newest published version — that is the one to install.
 
 ## What it does
 
 * **Buildplate world type** — the world creation screen opens with the **Buildplate** type preselected; **Plate Size** (Game tab, under **Allow Cheats**) picks 8×8 Small, 16×16 Medium or 32×32 Adventure. The world is laid out as exactly that plate — bedrock floor, dirt and stone, grass on top, world border on the plate bounds, spawn on the plate, clear morning sky — and the rest is a true void.
 * **Import existing buildplates** — drop `.buildplate` or `.zip` files into `.minecraft/Apace-Creator/Buildplates/` and pick one on the world creation screen (**Load Buildplate…**); blocks, chests with contents, entities and mobs are placed inside the plate bounds on first launch.
 * **One hub** — the pause menu and the title screen have an **Apace Buildplate** button: plate status, the export screen and the buildplate library.
-* **Export from the game menu** — the export screen summarizes the plate, lets you tweak the ground level and the night flag, and writes a `.buildplate` file, warning about blocks Minecraft Earth cannot display. Every export embeds a **preview render** of the whole plate (`preview.png`), shown in the export screen and as thumbnails in the library.
+* **Export from the game menu** — the export screen summarizes the plate, lets you tweak the ground level and the night flag, and writes a `.buildplate` file, warning about blocks Minecraft Earth cannot display. Every export embeds a **preview render** of the whole plate (`preview.png`), shown in the export screen and as thumbnails in the library. The export refuses while an adventure playtest is running — `/adventure stop` brings the authoring blocks back and unblocks the export (a playtest hides them, so rules would be lost otherwise).
 * **Adventures** — author Minecraft Earth-style adventures on the plate: mark a chest, write trigger rules in command blocks, playtest in place, validate and export as `adventure.json` inside the file. See [Adventures](#adventures).
 * **Client-side only** — works in regular singleplayer; no server-side mod and no Fabric API required.
 
