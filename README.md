@@ -10,6 +10,7 @@
   <img src="https://img.shields.io/badge/Minecraft-Java_1.20.4-62BE47?logo=minecraft&logoColor=white&style=flat-square" alt="Minecraft Java 1.20.4">
   <img src="https://img.shields.io/badge/Fabric-Loader_%3E%3D_0.15-C0B283?style=flat-square" alt="Fabric Loader 0.15 or newer">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="License"></a>
+  <img src="https://img.shields.io/github/downloads/ApaceProject/Apace-Creator-Mod/total?style=flat-square" alt="GitHub Downloads">
   <a href="https://discord.gg/5K8HJukMSX"><img src="https://img.shields.io/badge/Discord-join_us-5865F2?logo=discord&logoColor=white&style=flat-square" alt="Discord"></a>
 </p>
 
