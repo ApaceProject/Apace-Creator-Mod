@@ -378,7 +378,32 @@ public final class ApaceLibrary {
 				price = (int) value;
 			}
 		}
-		return new PlateMetadata(name, description, tags, PlateMetadata.Type.tryParse(typeId), price);
+		List<PlateMetadata.RecommendedItem> recommendedItems = new ArrayList<>();
+		if (object.get("recommendedItems") instanceof JsonArray recommendedArray) {
+			// One malformed entry never breaks the whole import: entries with a
+			// readable id and a sane count are kept, anything else is skipped.
+			for (JsonElement element : recommendedArray) {
+				if (!(element instanceof JsonObject entry)
+						|| !(entry.get("id") instanceof JsonPrimitive idPrimitive && idPrimitive.isString())) {
+					continue;
+				}
+				int count = 1;
+				if (entry.get("count") instanceof JsonPrimitive countPrimitive && countPrimitive.isNumber()) {
+					double value = countPrimitive.getAsDouble();
+					if (Double.isFinite(value) && value >= 1 && value <= PlateMetadata.MAX_RECOMMENDED_COUNT) {
+						count = (int) value;
+					}
+				}
+				try {
+					recommendedItems.add(new PlateMetadata.RecommendedItem(
+							PlateMetadata.normalizeRecommendedItem(idPrimitive.getAsString()), count));
+				} catch (IllegalArgumentException e) {
+					// An unreadable id (a foreign namespace, a blank string) drops
+					// this one entry — the rest of the metadata still imports.
+				}
+			}
+		}
+		return new PlateMetadata(name, description, tags, PlateMetadata.Type.tryParse(typeId), price, recommendedItems);
 	}
 
 	/** The string at {@code key}, or null when absent or not a string. */

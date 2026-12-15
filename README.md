@@ -88,7 +88,7 @@ my_world_16.buildplate
 | `offset` | int | Y level of the ground surface |
 | `night` | bool | Whether the buildplate plays at night |
 
-Optional **community fields**, written only when set (readers ignore unknown or missing properties): `name` (display name), `description`, `tags` (short lowercase labels), `type` (`"buildplate"`, `"adventure"` or `"both"`), `price` (suggested rubies). Author them with `/buildplate set name|description|type <…>`, `/buildplate tags add|remove|clear` and `/buildplate set price <rubies>`; `/buildplate status` and the export screen name what is still missing for community publication — the export itself never blocks.
+Optional **community fields**, written only when set (readers ignore unknown or missing properties): `name` (display name), `description`, `tags` (short lowercase labels), `type` (`"buildplate"`, `"adventure"` or `"both"`), `price` (suggested rubies), and `recommendedItems` — an array of `{"id":"<bare minecraft item id>","count":<1-64>}` entries (max 16) the Apace panel maps to the item references the game's plate details show. Author them with `/buildplate set name|description|type <…>`, `/buildplate tags add|remove|clear`, `/buildplate set price <rubies>` and `/buildplate recommend add [count]` (the item held in your main hand joins the list; `recommend remove` takes the held item back out, `recommend clear` empties it); `/buildplate status` and the export screen name what is still missing for community publication — the export itself never blocks.
 
 Key rules of the format:
 

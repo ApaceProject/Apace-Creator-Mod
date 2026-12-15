@@ -40,6 +40,7 @@ public class PlateMetadataState extends PersistentState {
 	private List<String> tags = new ArrayList<>();
 	@Nullable private String typeId;
 	@Nullable private Integer price;
+	private List<PlateMetadata.RecommendedItem> recommendedItems = new ArrayList<>();
 
 	/** Fetches (or creates) this world's plate metadata state. Must be called on the server thread. */
 	public static PlateMetadataState get(ServerWorld world) {
@@ -57,6 +58,12 @@ public class PlateMetadataState extends PersistentState {
 		}
 		state.typeId = nbt.contains("type") ? nbt.getString("type") : null;
 		state.price = nbt.contains("price") ? nbt.getInt("price") : null;
+		NbtList recommended = nbt.getList("recommendedItems", NbtElement.COMPOUND_TYPE);
+		for (int i = 0; i < recommended.size(); i++) {
+			NbtCompound entry = recommended.getCompound(i);
+			state.recommendedItems.add(new PlateMetadata.RecommendedItem(
+					entry.getString("id"), Math.max(1, entry.getInt("count"))));
+		}
 		return state;
 	}
 
@@ -81,13 +88,23 @@ public class PlateMetadataState extends PersistentState {
 		if (this.price != null) {
 			nbt.putInt("price", this.price);
 		}
+		if (!this.recommendedItems.isEmpty()) {
+			NbtList recommended = new NbtList();
+			for (PlateMetadata.RecommendedItem item : this.recommendedItems) {
+				NbtCompound entry = new NbtCompound();
+				entry.putString("id", item.id());
+				entry.putInt("count", item.count());
+				recommended.add(entry);
+			}
+			nbt.put("recommendedItems", recommended);
+		}
 		return nbt;
 	}
 
 	/** The current values as an immutable snapshot (never null). */
 	public PlateMetadata metadata() {
 		return new PlateMetadata(this.name, this.description, List.copyOf(this.tags),
-				PlateMetadata.Type.tryParse(this.typeId), this.price);
+				PlateMetadata.Type.tryParse(this.typeId), this.price, List.copyOf(this.recommendedItems));
 	}
 
 	@Nullable public String name() {
@@ -183,6 +200,70 @@ public class PlateMetadataState extends PersistentState {
 		}
 	}
 
+	public List<PlateMetadata.RecommendedItem> recommendedItems() {
+		return List.copyOf(this.recommendedItems);
+	}
+
+	/**
+	 * Adds or updates one recommended item ({@code /buildplate recommend add}
+	 * with the item held): the id is normalized (see
+	 * {@link PlateMetadata#normalizeRecommendedItem}) and re-recommending an
+	 * item updates its count instead of stacking a duplicate; a full list is
+	 * rejected.
+	 */
+	public void addRecommendedItem(String id, int count) {
+		String normalized = PlateMetadata.normalizeRecommendedItem(id);
+		if (count < 1 || count > PlateMetadata.MAX_RECOMMENDED_COUNT) {
+			throw new IllegalArgumentException("the recommended count must be between 1 and "
+					+ PlateMetadata.MAX_RECOMMENDED_COUNT);
+		}
+		PlateMetadata.RecommendedItem existing = findRecommendedItem(normalized);
+		if (existing != null) {
+			// Re-recommending updates the count in place, keeping the list's order.
+			this.recommendedItems.set(this.recommendedItems.indexOf(existing),
+					new PlateMetadata.RecommendedItem(normalized, count));
+		} else {
+			if (this.recommendedItems.size() >= PlateMetadata.MAX_RECOMMENDED_ITEMS) {
+				throw new IllegalArgumentException("the plate already recommends "
+						+ PlateMetadata.MAX_RECOMMENDED_ITEMS + " items — remove one first");
+			}
+			this.recommendedItems.add(new PlateMetadata.RecommendedItem(normalized, count));
+		}
+		this.markDirty();
+	}
+
+	/**
+	 * Removes one recommended item ({@code /buildplate recommend remove} with
+	 * the item held) — normalized; an item the plate does not recommend is
+	 * rejected.
+	 */
+	public void removeRecommendedItem(String id) {
+		String normalized = PlateMetadata.normalizeRecommendedItem(id);
+		if (findRecommendedItem(normalized) == null) {
+			throw new IllegalArgumentException("the plate does not recommend '" + normalized + "'");
+		}
+		this.recommendedItems.remove(findRecommendedItem(normalized));
+		this.markDirty();
+	}
+
+	/** Clears every recommended item ({@code /buildplate recommend clear}). */
+	public void clearRecommendedItems() {
+		if (!this.recommendedItems.isEmpty()) {
+			this.recommendedItems.clear();
+			this.markDirty();
+		}
+	}
+
+	@Nullable
+	private PlateMetadata.RecommendedItem findRecommendedItem(String id) {
+		for (PlateMetadata.RecommendedItem item : this.recommendedItems) {
+			if (item.id().equals(id)) {
+				return item;
+			}
+		}
+		return null;
+	}
+
 	/**
 	 * Overwrites everything from an imported file's metadata: the values are
 	 * stored exactly as they arrive — unvalidated and unnormalized — so a
@@ -195,6 +276,7 @@ public class PlateMetadataState extends PersistentState {
 		this.tags = new ArrayList<>(metadata.tags());
 		this.typeId = metadata.type() == null ? null : metadata.type().id();
 		this.price = metadata.price();
+		this.recommendedItems = new ArrayList<>(metadata.recommendedItems());
 		this.markDirty();
 	}
 

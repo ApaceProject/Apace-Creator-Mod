@@ -128,4 +128,53 @@ class PlateMetadataStateTest {
 		state.setImported(imported);
 		assertEquals(imported, state.metadata());
 	}
+
+	@Test
+	void recommendAddsNormalizesUpdatesAndRemoves() {
+		PlateMetadataState state = fresh();
+		state.addRecommendedItem("minecraft:Stone_Sword", 1);
+		state.addRecommendedItem("torch", 8);
+		// Re-recommending updates the count instead of stacking a duplicate.
+		state.addRecommendedItem("minecraft:stone_sword", 2);
+		assertEquals(List.of(new PlateMetadata.RecommendedItem("stone_sword", 2),
+				new PlateMetadata.RecommendedItem("torch", 8)), state.recommendedItems());
+
+		assertThrows(IllegalArgumentException.class, () -> state.addRecommendedItem("stone_sword", 0),
+				"counts below 1 are rejected");
+		assertThrows(IllegalArgumentException.class,
+				() -> state.addRecommendedItem("somemod:wand", 1),
+				"foreign namespaces are rejected");
+
+		state.removeRecommendedItem("MINECRAFT:torch");
+		assertEquals(List.of(new PlateMetadata.RecommendedItem("stone_sword", 2)),
+				state.recommendedItems());
+		assertThrows(IllegalArgumentException.class, () -> state.removeRecommendedItem("torch"),
+				"an item the plate does not recommend is rejected");
+
+		state.clearRecommendedItems();
+		assertEquals(List.of(), state.recommendedItems());
+		assertTrue(state.metadata().isEmpty());
+	}
+
+	@Test
+	void recommendedItemsRoundTripThroughNbt() {
+		PlateMetadataState state = fresh();
+		state.addRecommendedItem("stone_sword", 2);
+		state.addRecommendedItem("torch", 8);
+		PlateMetadataState read = PlateMetadataState.readNbt(state.writeNbt(new NbtCompound()));
+		assertEquals(state.recommendedItems(), read.recommendedItems());
+		assertEquals(state.metadata(), read.metadata());
+	}
+
+	@Test
+	void setImportedCarriesRecommendedItems() {
+		PlateMetadata imported = new PlateMetadata("Shrine", "Overgrown.", List.of("Parkour"),
+				PlateMetadata.Type.ADVENTURE, 90,
+				List.of(new PlateMetadata.RecommendedItem("stone_sword", 2)));
+		PlateMetadataState state = fresh();
+		state.addRecommendedItem("torch", 4);
+		state.setImported(imported);
+		assertEquals(List.of(new PlateMetadata.RecommendedItem("stone_sword", 2)),
+				state.recommendedItems());
+	}
 }

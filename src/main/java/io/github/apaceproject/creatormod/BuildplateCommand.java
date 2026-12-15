@@ -31,6 +31,9 @@ import org.jetbrains.annotations.Nullable;
  * /buildplate tags add <tag>
  * /buildplate tags remove <tag>
  * /buildplate tags clear
+ * /buildplate recommend add [count]
+ * /buildplate recommend remove
+ * /buildplate recommend clear
  * </pre>
  */
 public final class BuildplateCommand {
@@ -87,19 +90,32 @@ public final class BuildplateCommand {
 								.executes(ctx -> clear(ctx.getSource(),
 										() -> state(ctx.getSource()).clearPrice(),
 										"Buildplate price cleared — no suggested price."))))
-				.then(CommandManager.literal("tags")
-						.then(CommandManager.literal("add")
-								.then(CommandManager.argument("tag", StringArgumentType.word())
-										.executes(ctx -> addTag(ctx.getSource(),
-												StringArgumentType.getString(ctx, "tag")))))
-						.then(CommandManager.literal("remove")
-								.then(CommandManager.argument("tag", StringArgumentType.word())
-										.executes(ctx -> removeTag(ctx.getSource(),
-												StringArgumentType.getString(ctx, "tag")))))
-						.then(CommandManager.literal("clear")
-								.executes(ctx -> clear(ctx.getSource(),
-										() -> state(ctx.getSource()).clearTags(),
-										"Buildplate tags cleared.")))));
+					.then(CommandManager.literal("tags")
+							.then(CommandManager.literal("add")
+									.then(CommandManager.argument("tag", StringArgumentType.word())
+											.executes(ctx -> addTag(ctx.getSource(),
+													StringArgumentType.getString(ctx, "tag")))))
+							.then(CommandManager.literal("remove")
+									.then(CommandManager.argument("tag", StringArgumentType.word())
+											.executes(ctx -> removeTag(ctx.getSource(),
+													StringArgumentType.getString(ctx, "tag")))))
+							.then(CommandManager.literal("clear")
+									.executes(ctx -> clear(ctx.getSource(),
+											() -> state(ctx.getSource()).clearTags(),
+											"Buildplate tags cleared."))))
+					.then(CommandManager.literal("recommend")
+							.then(CommandManager.literal("add")
+									.executes(ctx -> recommendAdd(ctx.getSource(), 1))
+									.then(CommandManager.argument("count",
+											IntegerArgumentType.integer(1, PlateMetadata.MAX_RECOMMENDED_COUNT))
+											.executes(ctx -> recommendAdd(ctx.getSource(),
+													IntegerArgumentType.getInteger(ctx, "count")))))
+							.then(CommandManager.literal("remove")
+									.executes(ctx -> recommendRemove(ctx.getSource())))
+							.then(CommandManager.literal("clear")
+									.executes(ctx -> clear(ctx.getSource(),
+											() -> state(ctx.getSource()).clearRecommendedItems(),
+											"Recommended items cleared.")))));
 	}
 
 	@FunctionalInterface
@@ -148,6 +164,63 @@ public final class BuildplateCommand {
 	}
 
 	/**
+	 * {@code /buildplate recommend add [count]}: the item held in the main
+	 * hand joins the plate's recommended items — the list the panel turns into
+	 * the item references the game's plate details show.
+	 */
+	private static int recommendAdd(ServerCommandSource source, int count) {
+		String id = heldItemId(source);
+		if (id == null) {
+			return 0;
+		}
+		PlateMetadataState state = state(source);
+		try {
+			state.addRecommendedItem(id, count);
+		} catch (IllegalArgumentException e) {
+			source.sendError(Text.literal("Buildplate error: " + e.getMessage()));
+			return 0;
+		}
+		return reply(source, "'" + id + "' recommended (x" + count + ") — "
+				+ describeRecommended(state.recommendedItems()) + ".");
+	}
+
+	/** {@code /buildplate recommend remove}: the held item leaves the list. */
+	private static int recommendRemove(ServerCommandSource source) {
+		String id = heldItemId(source);
+		if (id == null) {
+			return 0;
+		}
+		PlateMetadataState state = state(source);
+		try {
+			state.removeRecommendedItem(id);
+		} catch (IllegalArgumentException e) {
+			source.sendError(Text.literal("Buildplate error: " + e.getMessage()));
+			return 0;
+		}
+		return reply(source, "'" + id + "' no longer recommended — "
+				+ describeRecommended(state.recommendedItems()) + ".");
+	}
+
+	/**
+	 * The bare item id of the main-hand item, or null with a clean command
+	 * error when there is no player or no held item.
+	 */
+	private static @Nullable String heldItemId(ServerCommandSource source) {
+		net.minecraft.item.ItemStack held;
+		try {
+			held = source.getPlayerOrThrow().getMainHandStack();
+		} catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+			source.sendError(Text.literal("Hold the item in your main hand to recommend it."));
+			return null;
+		}
+		if (held.isEmpty()) {
+			source.sendError(Text.literal("Hold the item in your main hand to recommend it."));
+			return null;
+		}
+		return net.minecraft.registry.Registries.ITEM.getId(held.getItem()).getPath();
+	}
+
+	/**
 	 * {@code /buildplate status}: the plate's community metadata, one value
 	 * per line, and what is still missing for community publication.
 	 */
@@ -159,6 +232,7 @@ public final class BuildplateCommand {
 		text.append("\n  Tags: ").append(describeTags(metadata.tags()));
 		text.append("\n  Type: ").append(metadata.type() == null ? "(unset)" : metadata.type().id());
 		text.append("\n  Price: ").append(metadata.price() == null ? "(unset)" : metadata.price() + " rubies");
+		text.append("\n  Recommended items: ").append(describeRecommended(metadata.recommendedItems()));
 		if (metadata.isPublishable()) {
 			text.append("\nReady for community publication — description, tags and type are set.");
 		} else {
@@ -223,6 +297,12 @@ public final class BuildplateCommand {
 				"Remove one label."));
 		text.append(helpLine("  /buildplate tags clear",
 				"Remove every label."));
+		text.append(helpLine("  /buildplate recommend add [count]",
+				"Recommend the item in your main hand."));
+		text.append(helpLine("  /buildplate recommend remove",
+				"Stop recommending the held item."));
+		text.append(helpLine("  /buildplate recommend clear",
+				"Empty the recommended-items list."));
 		text.append(Text.literal("\n  Description, tags and type are required for community publication — "
 				+ "the export screen shows what is missing.")
 				.formatted(Formatting.YELLOW));
@@ -248,6 +328,21 @@ public final class BuildplateCommand {
 	/** {@code tags: parkour, pvp} or {@code (no tags)} for the status lines. */
 	private static String describeTags(List<String> tags) {
 		return tags.isEmpty() ? "(no tags)" : String.join(", ", tags);
+	}
+
+	/** {@code stone_sword x1, torch x8} or {@code (none)} for the status lines. */
+	private static String describeRecommended(List<PlateMetadata.RecommendedItem> items) {
+		if (items.isEmpty()) {
+			return "(none)";
+		}
+		StringBuilder text = new StringBuilder();
+		for (PlateMetadata.RecommendedItem item : items) {
+			if (!text.isEmpty()) {
+				text.append(", ");
+			}
+			text.append(item.describe());
+		}
+		return text.toString();
 	}
 
 	private static PlateMetadataState state(ServerCommandSource source) {

@@ -630,11 +630,11 @@ public final class BuildplateExporter {
 	/**
 	 * Compact, key order as consumed by the Apace server: version, size,
 	 * offset, night — then the optional community fields (name, description,
-	 * tags, type, price), each written only when set, so an export without
-	 * any of them stays a byte-identical v1 file. The version stays {@code 1}:
-	 * the community fields extend the same v1 object, and unknown or missing
-	 * JSON properties never break importers (the panel's v1 parser ignores
-	 * them).
+	 * tags, type, price, recommendedItems), each written only when set, so an
+	 * export without any of them stays a byte-identical v1 file. The version
+	 * stays {@code 1}: the community fields extend the same v1 object, and
+	 * unknown or missing JSON properties never break importers (the panel's
+	 * v1 parser ignores them).
 	 */
 	static String metadataJson(int size, int offset, boolean night, @Nullable PlateMetadata metadata) {
 		JsonObject root = new JsonObject();
@@ -659,6 +659,16 @@ public final class BuildplateExporter {
 			}
 			if (metadata.price() != null) {
 				root.addProperty("price", metadata.price());
+			}
+			if (!metadata.recommendedItems().isEmpty()) {
+				JsonArray recommended = new JsonArray();
+				for (PlateMetadata.RecommendedItem item : metadata.recommendedItems()) {
+					JsonObject entry = new JsonObject();
+					entry.addProperty("id", item.id());
+					entry.addProperty("count", item.count());
+					recommended.add(entry);
+				}
+				root.add("recommendedItems", recommended);
 			}
 		}
 		return root.toString();

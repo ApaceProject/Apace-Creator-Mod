@@ -9,7 +9,8 @@ import org.jetbrains.annotations.Nullable;
  * The optional community metadata a plate can carry — the optional fields of
  * the exported {@code buildplate_metadata.json} (community format v2): a
  * display {@code name}, a {@code description}, lowercase {@code tags}, the
- * plate {@code type} and a suggested {@code price} in rubies.
+ * plate {@code type}, a suggested {@code price} in rubies and the
+ * {@code recommendedItems} the panel shows in the game's plate details.
  *
  * <p>Every field is optional (null / empty): a plate without them still
  * exports and imports exactly like a v1 file, but community publication
@@ -21,7 +22,7 @@ import org.jetbrains.annotations.Nullable;
  * stored back, so a re-exported plate carries it again.
  */
 public record PlateMetadata(@Nullable String name, @Nullable String description, List<String> tags,
-		@Nullable Type type, @Nullable Integer price) {
+		@Nullable Type type, @Nullable Integer price, List<RecommendedItem> recommendedItems) {
 	/** Tag label cap: short catalog-card labels, not sentences. */
 	public static final int MAX_TAG_LENGTH = 32;
 	/** Tag count cap: a handful of labels per plate. */
@@ -30,9 +31,35 @@ public record PlateMetadata(@Nullable String name, @Nullable String description,
 	public static final int MAX_NAME_LENGTH = 60;
 	/** Description cap: one catalog-card paragraph. */
 	public static final int MAX_DESCRIPTION_LENGTH = 280;
+	/** Recommended-item cap: a short "bring these" list, not an inventory dump. */
+	public static final int MAX_RECOMMENDED_ITEMS = 16;
+	/** Recommended-item count cap: one stack's worth. */
+	public static final int MAX_RECOMMENDED_COUNT = 64;
+
+	/**
+	 * One recommended item ({@code /buildplate recommend} with the item held):
+	 * a bare Minecraft item id (the {@code minecraft:} namespace is stripped)
+	 * and how many of it the plate suggests. The panel maps the id to the
+	 * game's item catalog when the plate is imported.
+	 */
+	public record RecommendedItem(String id, int count) {
+		/** {@code stone_sword x 2} for the status and help lines. */
+		public String describe() {
+			return this.id + " x" + this.count;
+		}
+	}
 
 	/** A plate with nothing set — the plain v1 metadata shape. */
 	public static final PlateMetadata EMPTY = new PlateMetadata(null, null, List.of(), null, null);
+
+	/**
+	 * The v1 shape without recommended items — every pre-existing call site
+	 * and test builds a metadata this way.
+	 */
+	public PlateMetadata(@Nullable String name, @Nullable String description, List<String> tags,
+			@Nullable Type type, @Nullable Integer price) {
+		this(name, description, tags, type, price, List.of());
+	}
 
 	/**
 	 * What the plate is: a pure build is {@code buildplate}, a playable
@@ -85,12 +112,13 @@ public record PlateMetadata(@Nullable String name, @Nullable String description,
 
 	public PlateMetadata {
 		tags = tags == null ? List.of() : List.copyOf(tags);
+		recommendedItems = recommendedItems == null ? List.of() : List.copyOf(recommendedItems);
 	}
 
 	/** Whether nothing at all is set — the plain v1 metadata shape. */
 	public boolean isEmpty() {
 		return this.name == null && this.description == null && this.tags.isEmpty()
-				&& this.type == null && this.price == null;
+				&& this.type == null && this.price == null && this.recommendedItems.isEmpty();
 	}
 
 	/** Whether the plate may be published to the community. */
@@ -115,6 +143,30 @@ public record PlateMetadata(@Nullable String name, @Nullable String description,
 			missing.add("type");
 		}
 		return missing;
+	}
+
+	/**
+	 * Normalizes one recommended-item id: trimmed, lowercased, the optional
+	 * {@code minecraft:} namespace stripped.
+	 *
+	 * @throws IllegalArgumentException with a human-readable reason for blank
+	 *                                  ids and unknown namespaces
+	 */
+	public static String normalizeRecommendedItem(String id) {
+		String normalized = id.trim().toLowerCase(Locale.ROOT);
+		int namespace = normalized.indexOf(':');
+		if (namespace >= 0) {
+			String prefix = normalized.substring(0, namespace);
+			if (!prefix.equals("minecraft")) {
+				throw new IllegalArgumentException(
+						"'" + id + "' is not a Minecraft item (only the minecraft: namespace is supported)");
+			}
+			normalized = normalized.substring(namespace + 1);
+		}
+		if (normalized.isEmpty()) {
+			throw new IllegalArgumentException("the item id cannot be empty");
+		}
+		return normalized;
 	}
 
 	/**
